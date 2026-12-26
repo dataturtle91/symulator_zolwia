@@ -189,7 +189,12 @@ export function build(scene, U) {
   w.scatter(P.lilies(K, { seed: 2, n: 8, depth: 5 }), lil.filter((_, i) => i % 2), { chunk: 30, far: 90, tint: 0.08 });
   w.scatter(P.lilies(K, { seed: 6, n: 7, depth: 5, flower: null, raised: 1 }), lil.filter((_, i) => i % 2 === 0), { chunk: 30, far: 90, tint: 0.08 });
   const dw = V(w.place(95, { area: [-46, -46, 46, 46], min: 1.9, pad: -0.4, ok: (x, z) => { const d = shore(x, z); return d < -0.5 && d > -7; } }), 0.8, 1.7).map((p) => ({ ...p, y: 0.002 }));
-  w.scatter(P.duckweed(K, { seed: 1 }), dw, { chunk: 30, far: 90, tint: 0.1 });
+  // trzy kształty płatów, a odcień zmienia się łagodnie po stawie
+  for (const p of dw) {
+    const n = noise2(p.x * 0.09 + 3, p.z * 0.09 + 60);
+    p.tint = [1 + n * 0.22, 1 + n * 0.06, 1 - n * 0.25];
+  }
+  for (let i = 0; i < 3; i++) w.scatter(P.duckweed(K, { seed: i }), dw.filter((_, j) => j % 3 === i), { chunk: 30, far: 90, tint: 0.07 });
 
   // dno
   const we = V(w.place(360, { area: [-46, -46, 46, 46], min: 0.8, pad: -0.2, ok: (x, z, y, q) => y < -0.75 && (noise2(x * 0.17, z * 0.17 + 40) > 0.02 || q() < 0.12) }), 0.6, 1.25);
@@ -242,7 +247,7 @@ function foods(w, start, log) {
   const withY = (l, fn) => l.map((p) => ({ ...p, y: fn(p, w.height(p.x, p.z)) }));
   return [
     { id: 'kaczeniec', name: 'kaczeniec', plant: true, geo: P.marigoldGeometry(1), mat: K.solid(60, 0), color: '#6da53a', r: 0.42, bite: 0.25, items: withY([by(2.9, -1.05), by(5.2, 1.15), ...S(17, 31, -0.9, 0.7, 2.6)], (p, h) => Math.max(h, -0.24)) },
-    { id: 'rzesa', name: 'rzęsa wodna', plant: true, geo: P.duckweedFoodGeometry(), mat: K.leaf('rzesa', T.duckweedPatch, 90, 0), color: '#9cc53e', r: 0.34, float: true, items: withY([by(9.6, -1.2), by(10.5, 1.4), ...S(24, 32, -9, -1.6, 2.4)], () => 0.004) },
+    { id: 'rzesa', name: 'rzęsa wodna', plant: true, geo: P.duckweedFoodGeometry(), mat: P.duckweedFoodMaterial(K), color: '#9cc53e', r: 0.34, float: true, items: withY([by(9.6, -1.2), by(10.5, 1.4), ...S(24, 32, -9, -1.6, 2.4)], () => 0.004) },
     { id: 'slimak', name: 'ślimak wodny', geo: A.snailGeometry(), mat: w.A.mat, color: '#a07a44', r: 0.1, items: withY([...S(20, 33, -8, -1.4, 2.4)], (p, h) => h + 0.0).concat([{ ...by(4.1, 0.05), y: 'log', ry: 0.4, s: 1.15 }]) },
     { id: 'larwa', name: 'larwy ważek', geo: A.larvaeGeometry(), mat: w.A.mat, color: '#a57d3c', r: 0.16, items: withY(S(20, 34, -11, -2.4, 2.4), (p, h) => h + 0.22).map((p) => ({ ...p, s: 1.5 })) },
     { id: 'kijanka', name: 'kijanki', geo: A.tadpolesGeometry(), mat: w.A.mat, color: '#3a3626', r: 0.18, move: { v: 0.16, R: 0.7, depth: [-2.4, -0.35] }, items: withY(S(18, 35, -5, -1.3, 2.4), (p, h) => Math.min(-0.2, h + 0.35)).map((p) => ({ ...p, s: 1.4 })) },

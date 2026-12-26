@@ -534,32 +534,124 @@ export const waterWeed = () =>
     return cv;
   });
 
-export const duckweedPatch = () =>
-  cachedCanvas('duckweed', () => {
-    const N = 512;
+/** Pojedyncze listki rzęsy (widok z góry): ciemny brzeg, jaśniejszy środek, nerw i połysk. */
+const FROND = 40;
+const duckweedFronds = () =>
+  cachedCanvas('rzesa-listki', () => {
+    const r = rng(17);
+    const make = (color, k, len) => {
+      const c = canvas(FROND);
+      const g = c.getContext('2d');
+      const m = FROND / 2;
+      const base = hex(color);
+      const a = m * 0.86;
+      const b = a * len;
+      const f = g.createRadialGradient(m + a * 0.1, m, 0, m, m, a);
+      f.addColorStop(0, shade(base, k * 1.06));
+      f.addColorStop(0.72, shade(base, k));
+      f.addColorStop(0.92, shade(base, k * 0.84));
+      f.addColorStop(1, shade(base, k * 0.6));
+      g.fillStyle = f;
+      g.beginPath();
+      // jajowaty zarys, węższy przy nasadzie (−X)
+      g.moveTo(m - a, m);
+      g.bezierCurveTo(m - a * 0.75, m - b * 1.15, m + a * 0.75, m - b * 1.45, m + a, m);
+      g.bezierCurveTo(m + a * 0.75, m + b * 1.45, m - a * 0.75, m + b * 1.15, m - a, m);
+      g.fill();
+      g.globalAlpha = 0.5;
+      g.strokeStyle = shade(base, k * 1.25);
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.moveTo(m - a * 0.75, m);
+      g.lineTo(m + a * 0.55, m);
+      g.stroke();
+      g.globalAlpha = 1;
+      g.fillStyle = 'rgba(255,255,236,.2)';
+      g.beginPath();
+      g.ellipse(m + a * 0.22, m - b * 0.42, a * 0.26, b * 0.15, 0.3, 0, 7);
+      g.fill();
+      return c;
+    };
+    const set3 = (color) => [0.84, 0.98, 1.12].map((k) => make(color, k, r.range(0.68, 0.84)));
+    return {
+      zielone: ['#557d30', '#678e34', '#7b9d3a', '#91ad45', '#a6ba52'].map(set3), // od starych do młodych
+      zolte: set3('#b2ae4a'),
+      brazowe: set3('#857540'),
+      spodnie: set3('#42602a'),
+      czerwone: set3('#75503c'), // spirodela – większa, z czerwonawym brzegiem
+    };
+  });
+
+/**
+ * Płat rzęsy wodnej: kożuch z tysięcy listków po 2–4 w kępce, rzednący ku brzegom.
+ * Odcień zmienia się plamami (młoda, stara, żółknąca), a każdy `seed` ma własny kształt.
+ * N – bok obrazu w pikselach, cell – rozstaw kępek.
+ */
+const duckweedCanvas = (key, { seed, N, cell, R, fresh = 0, holes = 1 }) =>
+  cachedCanvas(key, () => {
     const cv = canvas(N);
     const g = cv.getContext('2d');
-    const r = rng(55);
-    const base = hex('#7fa637');
-    for (let i = 0; i < 2300; i++) {
-      const a = r() * 6.283;
-      const q = Math.pow(r(), 0.62);
-      const wob = 0.72 + 0.28 * noise2(Math.cos(a) * 2.2 + 7, Math.sin(a) * 2.2 + 3);
-      const x = N / 2 + Math.cos(a) * q * wob * 246;
-      const y = N / 2 + Math.sin(a) * q * wob * 246;
-      if (noise2(x * 0.018, y * 0.018) < -0.12 + q * 0.2) continue;
-      const s = r.range(3.4, 6);
-      const k = r.range(0.7, 1.25);
-      for (let l = 0; l < 3; l++) {
-        const b = a * 9 + l * 2.1;
-        g.fillStyle = shade(base, k + l * 0.05);
-        g.beginPath();
-        g.ellipse(x + Math.cos(b) * s * 0.8, y + Math.sin(b) * s * 0.8, s, s * 0.8, b, 0, 7);
-        g.fill();
+    const r = rng(seed);
+    const F = duckweedFronds();
+    const o = seed * 13.7;
+    const put = (img, x, y, s, a) => {
+      const c = (Math.cos(a) * s * 2.3) / FROND;
+      const d = (Math.sin(a) * s * 2.3) / FROND;
+      g.setTransform(c, d, -d, c, x, y);
+      g.drawImage(img, -FROND / 2, -FROND / 2);
+    };
+    const pick = (list) => list[(r() * list.length) | 0];
+    const spots = [];
+    const n = Math.ceil(N / cell);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const x = (i + 0.5 + r.range(-0.55, 0.55)) * cell;
+        const y = (j + 0.5 + r.range(-0.55, 0.55)) * cell;
+        const u = (x / N) * 2 - 1;
+        const v = (y / N) * 2 - 1;
+        const q = Math.hypot(u, v);
+        const a = Math.atan2(v, u);
+        const edge = 0.68 + 0.3 * noise2(Math.cos(a) * 1.3 + o, Math.sin(a) * 1.3 + 3) + 0.12 * noise2(Math.cos(a) * 4 + o, Math.sin(a) * 4);
+        // gęstość: zwarty środek, postrzępiony brzeg, okna wody i pojedyncze kępki na zewnątrz
+        let k = smooth(edge + 0.1, edge - 0.16, q + noise2(u * 6 + o, v * 6) * 0.13);
+        k *= 1 - holes * smooth(0.16, 0.42, noise2(u * 2.7 + 20, v * 2.7 + o));
+        k = Math.max(k, 0.07 * smooth(0.97, 0.8, q));
+        if (q > 0.95 || r() > k) continue;
+        spots.push([x, y, u, v, k]);
+      }
+    // spodnia warstwa daje kożuchowi głębię
+    for (const [x, y, , , k] of spots) if (k > 0.5) put(pick(F.spodnie), x + r.range(-3, 3), y + r.range(-3, 3), R * 1.25, r() * 6.283);
+    for (let i = spots.length - 1; i > 0; i--) {
+      const j = (r() * (i + 1)) | 0;
+      [spots[i], spots[j]] = [spots[j], spots[i]];
+    }
+    for (const [x, y, u, v, k] of spots) {
+      const age = clamp(0.5 + fresh + noise2(u * 2.1 + o, v * 2.1 + 9) * 0.75 + noise2(u * 9, v * 9 + o) * 0.3 + r.range(-0.16, 0.16));
+      const sick = noise2(u * 3.4 + 50, v * 3.4 + o) > 0.3 ? 0.2 : 0.025;
+      const t = r();
+      const set = t < sick * 0.75 ? F.zolte : t < sick ? F.brazowe : F.zielone[Math.min(4, (age * 5) | 0)];
+      const a0 = r() * 6.283;
+      if (r() < 0.045) {
+        put(pick(F.czerwone), x, y, R * 1.75, a0);
+        put(pick(set), x, y, R * 1.5, a0);
+        continue;
+      }
+      const m = k < 0.4 ? 2 + ((r() * 2) | 0) : 3 + ((r() * 1.6) | 0);
+      const s = R * r.range(0.78, 1.15);
+      for (let l = 0; l < m; l++) {
+        const b = a0 + (l / m) * 6.283 + r.range(-0.3, 0.3);
+        const z = s * (l === 0 ? 1 : r.range(0.62, 1));
+        put(pick(set), x + Math.cos(b) * z * 0.92, y + Math.sin(b) * z * 0.92, z, b);
       }
     }
+    g.setTransform(1, 0, 0, 1, 0, 0);
     return cv;
   });
+
+export const DUCKWEED_KINDS = 3;
+export const duckweedPatch = (i = 0) => duckweedCanvas(`duckweed-${i}`, { seed: [55, 21, 34][i], N: 1024, cell: 13, R: 6.6 });
+/** Mały, świeży płat: pokarm i makieta w menu. */
+export const duckweedTuft = () => duckweedCanvas('duckweed-kepka', { seed: 8, N: 512, cell: 17, R: 9, fresh: 0.3, holes: 0.35 });
 
 export const padCanvas = () =>
   cachedCanvas('pad', () => {

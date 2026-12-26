@@ -154,7 +154,12 @@ export function build(scene, U) {
   const pi = V(w.place(230, { area: [-52, -52, 52, 52], min: 0.7, pad: -0.4, avoid: 0.1, ok: (x, z, y, q) => y < -0.2 && (noise2(x * 0.14, z * 0.14 + 20) > 0.08 || q() < 0.06) }), 0.8, 1.7).map((p) => ({ ...p, y: 0.005 }));
   w.scatter(P.pistia(K, 1), pi, { chunk: 30, far: 60 });
   const dw = V(w.place(130, { area: [-52, -52, 52, 52], min: 1.8, pad: -0.4, ok: (x, z, y) => y < -0.2 && y > -2.6 }), 0.8, 1.8).map((p) => ({ ...p, y: 0.002 }));
-  w.scatter(P.duckweed(K, { seed: 1 }), dw, { chunk: 30, far: 90, tint: 0.1 });
+  // trzy kształty płatów, a odcień zmienia się łagodnie po rozlewisku
+  for (const p of dw) {
+    const n = noise2(p.x * 0.09 + 3, p.z * 0.09 + 60);
+    p.tint = [1 + n * 0.22, 1 + n * 0.06, 1 - n * 0.25];
+  }
+  for (let i = 0; i < 3; i++) w.scatter(P.duckweed(K, { seed: i }), dw.filter((_, j) => j % 3 === i), { chunk: 30, far: 90, tint: 0.07 });
   const li = V(w.place(48, { area: [-50, -50, 50, 50], min: 3.2, pad: 0.6, avoid: 0.6, ok: (x, z, y) => y < -0.5 }), 0.85, 1.3).map((p) => ({ ...p, y: 0.004 }));
   w.scatter(P.lilies(K, { seed: 5, n: 7, depth: 4, flower: 'zolta', raised: 2 }), li, { chunk: 30, far: 80, tint: 0.08 });
   const we = V(w.place(300, { area: [-50, -52, 50, 52], min: 0.8, pad: -0.2, avoid: 0.1, ok: (x, z, y, q) => y < -0.65 && (noise2(x * 0.17, z * 0.17 + 40) > 0.05 || q() < 0.1) }), 0.5, 1.15);
@@ -200,7 +205,7 @@ function foods(w, start) {
   return [
     { id: 'zaba', name: 'żaba rycząca', prey: true, geo: A.frogGeometry({ a: '#5c6b2c', b: '#9aa04c', belly: '#e0ddb4', s: 1.55, stripe: false }), mat: w.A.mat, color: '#7d8c3c', r: 0.24, items: Y([{ ...by(2.5, 0.25), ry: 3.6 }, ...S(16, 41, -0.12, 0.35)], (p, h) => Math.max(h, -0.05)) },
     { id: 'grazel', name: 'liść grążela', plant: true, geo: P.lilies(K, { seed: 9, n: 3, R: 0.4, depth: 0.5, size: 0.24, flower: 'zolta', raised: 1 })[0].geo, mat: K.solid(90, 0.05), color: '#7fa044', r: 0.34, items: Y([by(4.6, -0.7), ...S(18, 42, -0.7, -0.22, 2.6)], () => 0.006) },
-    { id: 'rzesa', name: 'rzęsa wodna', plant: true, geo: P.duckweedFoodGeometry(), mat: K.leaf('rzesa', T.duckweedPatch, 90, 0), color: '#9cc53e', r: 0.34, items: Y([by(3.8, 1.3), ...S(18, 43, -0.75, -0.2, 2.6)], () => 0.004) },
+    { id: 'rzesa', name: 'rzęsa wodna', plant: true, geo: P.duckweedFoodGeometry(), mat: P.duckweedFoodMaterial(K), color: '#9cc53e', r: 0.34, items: Y([by(3.8, 1.3), ...S(18, 43, -0.75, -0.2, 2.6)], () => 0.004) },
     { id: 'rak', name: 'rak', prey: true, geo: A.crayfishGeometry(), mat: w.A.mat, color: '#a5502a', r: 0.2, move: { v: 0.14, R: 0.8, depth: [-4, -0.2], bottom: true }, items: Y([by(6.2, 0.4), ...S(24, 44, -3.7, -0.35, 2.6)], (p, h) => h).map((p) => ({ ...p, s: 1.35 })) },
     { id: 'sum', name: 'mały sum', prey: true, geo: A.catfishGeometry(), mat: w.A.mat, color: '#6f6b56', r: 0.2, move: { v: 0.4, R: 1.7, depth: [-3.4, -0.9], low: true, fish: true }, items: Y(S(12, 45, -3.9, -1.7, 3.2), (p, h) => h + 0.35) },
     { id: 'okon', name: 'okoń słoneczny', prey: true, geo: A.fishGeometry({ back: '#4a5a2c', side: '#b09a48', belly: '#d9803a', fin: '#6d7a45', deep: 1.5, spots: '#3f6a6a', len: 0.46 }), mat: w.A.mat, color: '#b98a45', r: 0.2, move: { v: 0.45, R: 1.8, depth: [-3.2, -0.45], low: true, fish: true }, items: Y(S(16, 46, -3.9, -0.85, 3), (p, h) => h + 0.55) },

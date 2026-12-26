@@ -83,7 +83,7 @@ export const SPECIES = {
     radius: 0.52,
     bodyHeight: 0.62,
     points: 10,
-    speed: { land: 1.35, water: 2.5, back: 0.8, turn: 1.9 },
+    speed: { land: 1.35, water: 2.5, back: 0.8, turn: 1.9, hide: 1.85 }, // hide: opadanie do mułu (Shift)
     accel: 3.4,
     canSwim: true,
     canDive: true,

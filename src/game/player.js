@@ -153,11 +153,11 @@ export class Player {
       this.swim = floor < top - 0.03 && p.y <= top + 0.08;
       if (this.swim) {
         let goalV = 0;
-        if (this.defend) goalV = -2.9;
+        if (this.defend) goalV = -S.speed.hide;
         else if (input.is('KeyC')) goalV = -1.35;
         else if (input.is('Space')) goalV = 1.5;
         else if (p.y > top - 0.35) goalV = clamp((top - p.y) * 2.4, 0, 0.5);
-        this.vy = damp(this.vy, goalV, this.defend ? 7 : 4, dt);
+        this.vy = damp(this.vy, goalV, 4, dt);
         p.y += this.vy * dt;
         const bottom = floor - (this.defend ? 0.09 : -0.02);
         if (p.y < bottom) {

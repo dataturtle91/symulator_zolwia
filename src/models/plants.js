@@ -395,12 +395,16 @@ export function duckweed(K, { seed = 1, R = 1.1, far = 90 }) {
   p.rotateY(seed);
   p.translate(0, 0.01, 0);
   paint(p, [1, 1, 1]);
-  return [{ geo: p, mat: K.leaf('rzesa', T.duckweedPatch, far, 0) }];
+  const i = seed % T.DUCKWEED_KINDS;
+  const mat = R < 0.6 ? duckweedFoodMaterial(K, far) : K.leaf(`rzesa-${i}`, () => T.duckweedPatch(i), far, 0);
+  mat.map.anisotropy = 8; // tafla jest oglądana pod małym kątem
+  return [{ geo: p, mat }];
 }
+export const duckweedFoodMaterial = (K, far = 90) => K.leaf('rzesa-kepka', T.duckweedTuft, far, 0);
 export const duckweedFoodGeometry = () => {
   const p = new THREE.PlaneGeometry(0.75, 0.75);
   p.rotateX(-Math.PI / 2);
-  return paint(p.translate(0, 0.022, 0), [1.3, 1.25, 0.95]);
+  return paint(p.translate(0, 0.022, 0), [1.2, 1.18, 0.95]);
 };
 
 /** Kaczeniec (knieć błotna). */
