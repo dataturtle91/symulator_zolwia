@@ -13,6 +13,7 @@ export class AnimalKit {
   constructor() {
     this.mat = solidMaterial({});
     this.wing = solidMaterial({ side: THREE.DoubleSide });
+    this.plain = solidMaterial({ map: null }); // bez faktury – czysta biel piór
     this.gloss = solidMaterial({ gloss: 0.55 });
     this.glass = new THREE.MeshLambertMaterial({ color: '#dfeef2', transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false });
   }
@@ -729,12 +730,10 @@ export function reptile(kit, kind) {
 
 // ------------------------------------------------------------------ ptactwo wodne
 export function waterfowl(kit, kind) {
-  const swan = kind === 'labedz';
+  if (kind === 'labedz') return swan(kit);
   const root = new THREE.Group();
-  const s = swan ? 1.55 : 0.82;
-  const W = C('#f4f3ee');
+  const s = 0.82;
   const col = (x, y, z) => {
-    if (swan) return mulc(W, 0.93 + nz(x, y, z, 6) * 0.14);
     const q = z / s;
     if (q > 0.3) return mixc(C('#4a2217'), C('#6e3a26'), nz(x, y, z, 20) + 0.4);
     if (q < -0.52) return C('#17181c');
@@ -756,7 +755,7 @@ export function waterfowl(kit, kind) {
         { radial: 14, sub: 4, color: col },
       ),
       ...[-1, 1].flatMap((q) => [
-        paint(ball([0.07 * s, 0.13 * s, 0.4 * s], 10, { p: P([q * 0.21, 0.2, -0.14]), r: [0.18, q * -0.12, 0] }), (x, y, z) => (swan ? mulc(W, 0.97 + nz(x, y, z, 8) * 0.12) : Math.abs(z / s + 0.32) < 0.05 && y / s < 0.2 ? C('#2c4fa8') : mixc(C('#5a4837'), C('#97846c'), nz(x, y, z, 18) + 0.4))),
+        paint(ball([0.07 * s, 0.13 * s, 0.4 * s], 10, { p: P([q * 0.21, 0.2, -0.14]), r: [0.18, q * -0.12, 0] }), (x, y, z) => (Math.abs(z / s + 0.32) < 0.05 && y / s < 0.2 ? C('#2c4fa8') : mixc(C('#5a4837'), C('#97846c'), nz(x, y, z, 18) + 0.4))),
       ]),
     ]),
     kit.mat,
@@ -765,33 +764,24 @@ export function waterfowl(kit, kind) {
     root,
     merge([
       loft(
-        swan
-          ? [
-              { p: P([0, -0.06, -0.02]), rx: 0.1 * s, ry: 0.1 * s },
-              { p: P([0, 0.14, 0.08]), rx: 0.065 * s, ry: 0.065 * s },
-              { p: P([0, 0.36, 0.02]), rx: 0.048 * s, ry: 0.048 * s },
-              { p: P([0, 0.55, 0.0]), rx: 0.045 * s, ry: 0.045 * s },
-              { p: P([0, 0.64, 0.08]), rx: 0.055 * s, ry: 0.055 * s },
-            ]
-          : [
-              { p: P([0, -0.08, -0.04]), rx: 0.12 * s, ry: 0.12 * s },
-              { p: P([0, 0.08, 0.02]), rx: 0.085 * s, ry: 0.085 * s },
-              { p: P([0, 0.2, 0.04]), rx: 0.085 * s, ry: 0.09 * s },
-            ],
-        { radial: 10, sub: 4, up: [0, 0, 1], color: (x, y) => (swan ? W : y / s < 0.0 ? C('#5a2c1d') : y / s < 0.06 ? C('#efeee8') : C('#0d5138')) },
+        [
+          { p: P([0, -0.08, -0.04]), rx: 0.12 * s, ry: 0.12 * s },
+          { p: P([0, 0.08, 0.02]), rx: 0.085 * s, ry: 0.085 * s },
+          { p: P([0, 0.2, 0.04]), rx: 0.085 * s, ry: 0.09 * s },
+        ],
+        { radial: 10, sub: 4, up: [0, 0, 1], color: (x, y) => (y / s < 0.0 ? C('#5a2c1d') : y / s < 0.06 ? C('#efeee8') : C('#0d5138')) },
       ),
-      paint(ball([0.08 * s, 0.078 * s, 0.11 * s], 10, { p: P([0, swan ? 0.64 : 0.23, swan ? 0.12 : 0.08]) }), swan ? '#f4f3ee' : '#0f5f40'),
+      paint(ball([0.08 * s, 0.078 * s, 0.11 * s], 10, { p: P([0, 0.23, 0.08]) }), '#0f5f40'),
       loft(
         [
-          { p: P([0, swan ? 0.63 : 0.22, swan ? 0.19 : 0.15]), rx: 0.045 * s, ry: 0.04 * s },
-          { p: P([0, swan ? 0.59 : 0.195, swan ? 0.29 : 0.25]), rx: 0.038 * s, ry: 0.02 * s },
-          { p: P([0, swan ? 0.56 : 0.185, swan ? 0.36 : 0.32]), rx: 0.026 * s, ry: 0.01 * s },
+          { p: P([0, 0.22, 0.15]), rx: 0.045 * s, ry: 0.04 * s },
+          { p: P([0, 0.195, 0.25]), rx: 0.038 * s, ry: 0.02 * s },
+          { p: P([0, 0.185, 0.32]), rx: 0.026 * s, ry: 0.01 * s },
         ],
-        { radial: 8, sub: 2, color: (x, y, z) => (swan ? (z / s < 0.215 ? C('#151212') : C('#e0692a')) : C('#d8b232')) },
+        { radial: 8, sub: 2, color: () => C('#d8b232') },
       ),
-      swan && paint(ball(0.025 * s, 6, { p: P([0, 0.675, 0.215]) }), '#151212'),
-      ...eye(0.066 * s, (swan ? 0.665 : 0.255) * s, (swan ? 0.16 : 0.12) * s, 0.013 * s),
-      ...eye(-0.066 * s, (swan ? 0.665 : 0.255) * s, (swan ? 0.16 : 0.12) * s, 0.013 * s),
+      ...eye(0.066 * s, 0.255 * s, 0.12 * s, 0.013 * s),
+      ...eye(-0.066 * s, 0.255 * s, 0.12 * s, 0.013 * s),
     ]),
     kit.mat,
     P([0, 0.2, 0.44]),
@@ -800,9 +790,189 @@ export function waterfowl(kit, kind) {
     root,
     update(t) {
       root.children[0].position.y = Math.sin(t * 1.3) * 0.012;
-      const dip = swan ? 0 : smooth(0.86, 0.97, Math.sin(t * 0.31));
+      const dip = smooth(0.86, 0.97, Math.sin(t * 0.31));
       head.rotation.x = dip * 1.35 + Math.sin(t * 1.9) * 0.05;
       head.rotation.y = Math.sin(t * 0.45) * 0.45;
+    },
+  };
+}
+
+/** Łabędź niemy: smukła szyja w kształcie S, uniesione skrzydła z warstwami piór, czarna maska z naroślą i pomarańczowy dziób. */
+function swan(kit) {
+  const root = new THREE.Group();
+  const s = 1.55;
+  const S = (list) => list.map((q) => ({ p: q[0].map((v) => v * s), rx: q[1] * s, rt: q[2] * s, rb: (q[3] ?? q[2]) * s }));
+  const white = C('#f7f6f1');
+  const shade = C('#b9c2c6'); // chłodny cień między piórami i przy wodzie
+  const cream = C('#f3ead2'); // głowa i kark mają lekko kremowy nalot
+  const down = (x, y, z) => mixc(white, shade, clamp(0.12 + nz(x, y, z, 5) * 0.12 + smooth(0.16, -0.05, y / s) * 0.45));
+
+  // --- skrzydła: elipsoida pokryta zachodzącymi na siebie piórami
+  const c0 = new THREE.Vector3(0.165, 0.19, -0.13);
+  const R = new THREE.Vector3(0.115, 0.175, 0.47);
+  const n = new THREE.Vector3();
+  const d = new THREE.Vector3();
+  const w = new THREE.Vector3();
+  const o = new THREE.Vector3();
+  const m = new THREE.Matrix4();
+  const feather = (len, wid, lift) => {
+    // płaskie, zaokrąglone pióro o wypukłym środku, widoczne z obu stron
+    const N = 16;
+    const pos = [];
+    const nor = [];
+    const idx = [];
+    for (const side of [1, -1]) {
+      const b = pos.length / 3;
+      pos.push(0, 0.007, 0);
+      nor.push(0, side, 0);
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * TAU;
+        const x = Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** 0.8;
+        const z = Math.cos(a);
+        pos.push((x * wid * (0.86 + 0.14 * z)) / 2, 0, (z * len) / 2);
+        nor.push(x * 0.45 * side, side, z * 0.12 * side);
+        const e = b + 1 + ((i + 1) % N);
+        idx.push(b, ...(side > 0 ? [b + 1 + i, e] : [e, b + 1 + i]));
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
+    g.setIndex(idx);
+    g.normalizeNormals();
+    paint(g, (x, y, z) => mixc(shade, white, smooth(-0.5, 0.05, z / len)));
+    d.addScaledVector(n, lift).normalize();
+    w.crossVectors(n, d).normalize();
+    n.crossVectors(d, w);
+    o.addScaledVector(d, len * 0.3).addScaledVector(n, 0.004);
+    return g.applyMatrix4(m.makeBasis(w, n, d).setPosition(o)).scale(s, s, s);
+  };
+  const wing = (q) => {
+    const g = [paint(ball(R.toArray().map((v) => v * 0.97 * s), 14, { p: [q * c0.x * s, c0.y * s, c0.z * s] }), (x, y, z) => mixc(white, shade, 0.3))];
+    const rows = 9;
+    for (let i = 0; i < rows; i++) {
+      const t = 0.84 - (i / (rows - 1)) * 1.62; // od barku do ogona
+      const k = i / (rows - 1);
+      const cols = 6;
+      for (let j = 0; j < cols; j++) {
+        const f = -0.62 + ((j + (i % 2) * 0.5) / (cols - 0.5)) * 2.35;
+        const u = Math.sqrt(1 - t * t);
+        n.set(q * Math.cos(f) * u, Math.sin(f) * u, t);
+        o.copy(n).multiply(R);
+        o.x += q * c0.x;
+        o.y += c0.y;
+        o.z += c0.z;
+        n.divide(R).normalize();
+        d.set(-q * 0.1 * k, 0.1 + 0.3 * k, -1);
+        d.addScaledVector(n, -d.dot(n)).normalize();
+        g.push(feather(0.13 + 0.2 * k * k + 0.05 * k, 0.085 + 0.025 * k, 0.05 + 0.05 * k));
+      }
+    }
+    return g;
+  };
+  const tail = [-2, -1, 0, 1, 2].map((i) => {
+    n.set(i * 0.12, 1, 0.35).normalize();
+    d.set(i * 0.16, 0.3, -1).normalize();
+    o.set(i * 0.03, 0.2 - Math.abs(i) * 0.012, -0.7);
+    return feather(0.3 - Math.abs(i) * 0.025, 0.085, 0);
+  });
+  const body = part(
+    root,
+    merge([
+      loft(
+        S([
+          [[0, 0.22, -0.84], 0.03, 0.02],
+          [[0, 0.17, -0.68], 0.11, 0.06, 0.08],
+          [[0, 0.12, -0.42], 0.205, 0.16],
+          [[0, 0.1, -0.08], 0.265, 0.215],
+          [[0, 0.11, 0.22], 0.25, 0.21],
+          [[0, 0.125, 0.4], 0.205, 0.175, 0.185],
+          [[0, 0.135, 0.5], 0.155, 0.135, 0.15],
+          [[0, 0.14, 0.565], 0.1, 0.09, 0.1],
+          [[0, 0.142, 0.6], 0.052, 0.047, 0.052],
+          [[0, 0.143, 0.613], 0.012, 0.012],
+        ]),
+        { radial: 22, sub: 5, color: down },
+      ),
+      ...wing(1),
+      ...wing(-1),
+      ...tail,
+    ]),
+    kit.plain,
+  );
+  const neck = part(
+    root,
+    loft(
+      S([
+        [[0, -0.12, -0.17], 0.17, 0.15],
+        [[0, -0.02, -0.045], 0.15, 0.14],
+        [[0, 0.1, 0.035], 0.1, 0.1],
+        [[0, 0.24, 0.058], 0.067, 0.07],
+        [[0, 0.39, 0.02], 0.053, 0.055],
+        [[0, 0.52, -0.025], 0.046, 0.048],
+        [[0, 0.62, -0.015], 0.045, 0.047],
+        [[0, 0.675, 0.02], 0.046, 0.047],
+        [[0, 0.695, 0.06], 0.045, 0.045],
+      ]),
+      { radial: 18, sub: 6, up: [0, 0, 1], color: (x, y, z) => mixc(down(x, y + 0.4, z), cream, smooth(0.25, 0.7, y / s) * 0.55) },
+    ),
+    kit.plain,
+    [0, 0.2 * s, 0.42 * s],
+  );
+  // --- głowa, narośl i dziób z jednej bryły: narośl to zgrubienie nasady dzioba, nie osobna kula
+  const orange = C('#e2702a');
+  const black = C('#17130f');
+  const headColor = (x, y, z) => {
+    const Y = y / s;
+    const Z = z / s;
+    const lore = Math.exp(-(((Y - 0.014) / 0.017) ** 2)); // czarny klin od dzioba do oka
+    const mask = 0.112 - 0.042 * lore + 0.006 * smooth(0.02, 0.05, Y);
+    // czerń schodzi na dziób po narośli, a na bokach kończy się wąskim paskiem
+    const end = 0.136 + 0.034 * smooth(-0.004, 0.018, Y);
+    const e = 0.0035;
+    const bill = mixc(mulc(orange, 0.92 + 0.2 * smooth(-0.05, 0.02, Y)), black, smooth(0.266 - e, 0.266 + e, Z));
+    return mixc(mixc(mixc(white, cream, 0.6), black, smooth(mask - e, mask + e, Z)), bill, smooth(end - e, end + e, Z));
+  };
+  const head = part(
+    neck,
+    merge([
+      loft(
+        S([
+          [[0, -0.012, -0.066], 0.02, 0.02],
+          [[0, -0.004, -0.045], 0.045, 0.042, 0.044],
+          [[0, 0.004, -0.005], 0.057, 0.052, 0.052],
+          [[0, 0.006, 0.045], 0.057, 0.051, 0.05],
+          [[0, 0.001, 0.088], 0.047, 0.043, 0.041],
+          [[0, -0.004, 0.112], 0.04, 0.044, 0.035],
+          [[0, -0.01, 0.13], 0.036, 0.053, 0.03], // narośl
+          [[0, -0.015, 0.146], 0.033, 0.05, 0.026],
+          [[0, -0.021, 0.163], 0.031, 0.032, 0.022],
+          [[0, -0.032, 0.2], 0.029, 0.018, 0.018],
+          [[0, -0.044, 0.25], 0.029, 0.011, 0.013],
+          [[0, -0.05, 0.28], 0.021, 0.008, 0.009],
+          [[0, -0.053, 0.292], 0.006, 0.003],
+        ]),
+        { radial: 44, sub: 7, color: headColor },
+      ),
+      ...[-1, 1].flatMap((q) => [
+        ...eye(q * 0.0495 * s, 0.02 * s, 0.062 * s, 0.0095 * s),
+        paint(ball([0.003 * s, 0.003 * s, 0.009 * s], 6, { p: [q * 0.0165 * s, -0.0125 * s, 0.193 * s], r: [0.3, 0, 0] }), '#2a120a'), // nozdrza
+      ]),
+    ]),
+    kit.plain,
+    [0, 0.695 * s, 0.062 * s],
+  );
+  const y0 = neck.position.y;
+  return {
+    root,
+    update(t) {
+      const bob = Math.sin(t * 1.3) * 0.012;
+      body.position.y = bob;
+      neck.position.y = y0 + bob;
+      // szyja płynie wolno, a głowa rozgląda się niezależnie
+      neck.rotation.set(Math.sin(t * 0.7) * 0.03, Math.sin(t * 0.45) * 0.2, Math.sin(t * 0.38 + 1) * 0.025);
+      head.rotation.set(0.04 + Math.sin(t * 0.9 + 0.5) * 0.06, Math.sin(t * 0.45 - 0.6) * 0.35 + Math.sin(t * 0.17) * 0.2, 0);
     },
   };
 }
