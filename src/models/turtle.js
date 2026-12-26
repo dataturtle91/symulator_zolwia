@@ -7,6 +7,27 @@ import { noise2, fbm2, worley, hash2, clamp, smooth, mix, damp } from '../core/n
 
 const TAU = Math.PI * 2;
 
+// ------------------------------------------------------------------ chód
+const OFF = [0, 0.5, 0.58, 0.08]; // przesunięcia faz: LP, PP, LT, PT (lewa = +X)
+const V0 = 0.35; // prędkość, przy której krok osiąga połowę pełnej długości
+const J = new THREE.Vector3();
+const SETTLE = 0.75; // tempo dostawiania łap po zatrzymaniu (cykle/s)
+/** Sprężyna o tłumieniu krytycznym: s = [wartość, prędkość]. Rozwiązanie ścisłe, stabilne dla każdego dt. */
+function spring(s, target, w, dt) {
+  const e = Math.exp(-w * dt);
+  const d = s[0] - target;
+  const k = (s[1] + w * d) * dt;
+  s[0] = target + (d + k) * e;
+  s[1] = (s[1] - w * k) * e;
+  return s[0];
+}
+/** Przejście p0→p1 (g: 0..1) o zadanych prędkościach na końcach (m0, m1) i zerowych przyspieszeniach. */
+function glide(p0, p1, m0, m1, g) {
+  const g3 = g * g * g;
+  const h = g3 * (10 + g * (6 * g - 15));
+  return p0 + (p1 - p0) * h + m0 * (g + g3 * (-6 + g * (8 - 3 * g))) + m1 * g3 * (-4 + g * (7 - 3 * g));
+}
+
 // ------------------------------------------------------------------ tarczki
 const RM = 0.8; // granica tarczek brzeżnych
 const MARG = 24;
@@ -95,7 +116,7 @@ export const DEF = {
     limbR: [[0.15, 0.145, 0.125, 0.112, 0.118], [0.155, 0.15, 0.125, 0.115, 0.12]],
     foot: 'slon', footS: 1,
     tail: { base: [0, 0.3, -0.52], end: [0, 0.2, -0.72], r: [0.06, 0.045, 0.03, 0.008] },
-    stride: 0.17, liftH: 0.1, sway: 0.012,
+    stride: 0.28, liftH: 0.1, peel: 0.26, sway: 0.012,
     skin: { a: '#40382f', b: '#857763', cells: 9, spot: null, edge: 0.5 },
     limbUV: [1, 1],
     snout: 0.2,
@@ -113,7 +134,7 @@ export const DEF = {
     limbR: [[0.095, 0.088, 0.074, 0.062, 0.058], [0.11, 0.1, 0.08, 0.062, 0.055]],
     foot: 'pletwa', footS: 0.9,
     tail: { base: [0, 0.22, -0.52], end: [0.04, 0.05, -1.05], r: [0.062, 0.045, 0.03, 0.016, 0.004] },
-    stride: 0.15, liftH: 0.07, sway: 0.01,
+    stride: 0.265, liftH: 0.08, peel: 0.5, sway: 0.01,
     skin: { a: '#1a1c17', b: '#3c3e32', cells: 11, spot: '#c8a730', spotN: 0.72, edge: 0.55 },
     limbUV: [1, 1],
     snout: 0.2,
@@ -131,7 +152,7 @@ export const DEF = {
     limbR: [[0.145, 0.135, 0.115, 0.09, 0.085], [0.16, 0.15, 0.12, 0.095, 0.085]],
     foot: 'pazury', footS: 1.12,
     tail: { base: [0, 0.27, -0.52], end: [0, 0.07, -1.38], r: [0.12, 0.098, 0.072, 0.045, 0.02, 0.004], crest: true },
-    stride: 0.18, liftH: 0.09, sway: 0.014,
+    stride: 0.28, liftH: 0.095, peel: 0.45, sway: 0.014,
     skin: { a: '#3f3323', b: '#8b7651', cells: 10, spot: null, edge: 0.6 },
     limbUV: [1, 1],
     snout: 0.24,
@@ -450,7 +471,7 @@ function headGeometries(id) {
   return { up, jaw, eye: { x: 0.1, y: 0.06, z: 0.165, r: 0.026, iris: '#a87f35' }, brow: 1.35 };
 }
 
-function footGeometry(kind, s, hind) {
+function footGeometry(kind, s, hind, wrist) {
   const parts = [];
   const claw = '#1d1712';
   if (kind === 'slon') {
@@ -475,6 +496,8 @@ function footGeometry(kind, s, hind) {
   } else {
     const web = kind === 'pletwa';
     const w = web ? 0.085 : 0.078;
+    // staw: domyka koniec łapy, gdy stopa się obraca
+    parts.push(paint(ball((wrist * 1.03) / s, 12, { p: [0, 0.03, 0] }), [0.88, 0.88, 0.88]));
     parts.push(
       paint(
         loft(
@@ -547,9 +570,7 @@ class Tubes {
   /** Ustawia rurkę k na krzywej Béziera (a,b,c,d – tablice xyz). */
   set(k, a, b, c, d) {
     const def = this.defs[k];
-    const { segs, radial, r, mod, ref } = def;
-    const P = this.P;
-    let o = def.base * 3;
+    const { segs } = def;
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
       const q = 1 - t;
@@ -563,36 +584,70 @@ class Tubes {
       const e0 = q * q;
       const e1 = 2 * q * t;
       const e2 = t * t;
-      let tx = (b[0] - a[0]) * e0 + (c[0] - b[0]) * e1 + (d[0] - c[0]) * e2;
-      let ty = (b[1] - a[1]) * e0 + (c[1] - b[1]) * e1 + (d[1] - c[1]) * e2;
-      let tz = (b[2] - a[2]) * e0 + (c[2] - b[2]) * e1 + (d[2] - c[2]) * e2;
-      let l = Math.hypot(tx, ty, tz) || 1;
-      tx /= l;
-      ty /= l;
-      tz /= l;
-      const dt = ref[0] * tx + ref[1] * ty + ref[2] * tz;
-      let rx = ref[0] - tx * dt;
-      let ry = ref[1] - ty * dt;
-      let rz = ref[2] - tz * dt;
-      l = Math.hypot(rx, ry, rz) || 1;
-      rx /= l;
-      ry /= l;
-      rz /= l;
-      const ux = ty * rz - tz * ry;
-      const uy = tz * rx - tx * rz;
-      const uz = tx * ry - ty * rx;
-      const f = t * (r.length - 1);
-      const fi = Math.min(r.length - 2, f | 0);
-      const rad = mix(r[fi], r[fi + 1], f - fi);
-      for (let j = 0; j <= radial; j++) {
-        const an = (j / radial) * TAU;
-        const m = rad * (mod ? mod(t, an, i) : 1);
-        const cx = Math.cos(an) * m;
-        const cy = Math.sin(an) * m;
-        P[o++] = x + rx * cx + ux * cy;
-        P[o++] = y + ry * cx + uy * cy;
-        P[o++] = z + rz * cx + uz * cy;
+      const tx = (b[0] - a[0]) * e0 + (c[0] - b[0]) * e1 + (d[0] - c[0]) * e2;
+      const ty = (b[1] - a[1]) * e0 + (c[1] - b[1]) * e1 + (d[1] - c[1]) * e2;
+      const tz = (b[2] - a[2]) * e0 + (c[2] - b[2]) * e1 + (d[2] - c[2]) * e2;
+      this.#ring(def, i, x, y, z, tx, ty, tz);
+    }
+  }
+
+  /** Ustawia rurkę k wzdłuż gładkiej krzywej (Catmull-Rom) przez punkty pts. */
+  setPath(k, pts) {
+    const def = this.defs[k];
+    const n = pts.length - 1;
+    const c = [0, 0, 0];
+    const v = [0, 0, 0];
+    for (let i = 0; i <= def.segs; i++) {
+      const f = (i / def.segs) * n;
+      const q = Math.min(n - 1, f | 0);
+      const t = f - q;
+      const p1 = pts[q];
+      const p2 = pts[q + 1];
+      for (let j = 0; j < 3; j++) {
+        const a = q > 0 ? pts[q - 1][j] : 2 * p1[j] - p2[j];
+        const d = q < n - 1 ? pts[q + 2][j] : 2 * p2[j] - p1[j];
+        const m = p2[j] - a;
+        const u = 2 * a - 5 * p1[j] + 4 * p2[j] - d;
+        const w = 3 * (p1[j] - p2[j]) + d - a;
+        c[j] = p1[j] + 0.5 * t * (m + t * (u + t * w));
+        v[j] = 0.5 * (m + t * (2 * u + 3 * t * w));
       }
+      this.#ring(def, i, c[0], c[1], c[2], v[0], v[1], v[2]);
+    }
+  }
+
+  /** Pierścień i rurki: środek (x,y,z), styczna (tx,ty,tz). */
+  #ring(def, i, x, y, z, tx, ty, tz) {
+    const { radial, r, mod, ref } = def;
+    const P = this.P;
+    const t = i / def.segs;
+    let o = (def.base + i * (radial + 1)) * 3;
+    let l = Math.hypot(tx, ty, tz) || 1;
+    tx /= l;
+    ty /= l;
+    tz /= l;
+    const dt = ref[0] * tx + ref[1] * ty + ref[2] * tz;
+    let rx = ref[0] - tx * dt;
+    let ry = ref[1] - ty * dt;
+    let rz = ref[2] - tz * dt;
+    l = Math.hypot(rx, ry, rz) || 1;
+    rx /= l;
+    ry /= l;
+    rz /= l;
+    const ux = ty * rz - tz * ry;
+    const uy = tz * rx - tx * rz;
+    const uz = tx * ry - ty * rx;
+    const f = t * (r.length - 1);
+    const fi = Math.min(r.length - 2, f | 0);
+    const rad = mix(r[fi], r[fi + 1], f - fi);
+    for (let j = 0; j <= radial; j++) {
+      const an = (j / radial) * TAU;
+      const m = rad * (mod ? mod(t, an, i) : 1);
+      const cx = Math.cos(an) * m;
+      const cy = Math.sin(an) * m;
+      P[o++] = x + rx * cx + ux * cy;
+      P[o++] = y + ry * cx + uy * cy;
+      P[o++] = z + rz * cx + uz * cy;
     }
   }
 
@@ -745,9 +800,10 @@ export class Turtle {
       segs: 9,
       radial: 12,
       r: D.limbR[i < 2 ? 0 : 1],
-      ref: [1, 0, 0],
+      ref: [0, 0, 1], // łapa wychodzi z pancerza w bok, więc oś X skręcałaby przekrój
       uv: D.limbUV,
-      mod: (t, a) => 1 + wrinkle * Math.sin(t * 26 + Math.sin(a) * 2),
+      // pierwszy pierścień zamyka łapę w biodrze, żeby nie było widać jej wnętrza
+      mod: (t, a, i) => (i === 0 ? 0.02 : 1 + wrinkle * Math.sin(t * 26 + Math.sin(a) * 2)),
       color: (t) => 1.05 - 0.18 * t,
     });
     const defs = [
@@ -768,7 +824,7 @@ export class Turtle {
     this.tubes = new Tubes(defs, this.skinMat);
     this.root.add(this.tubes.mesh);
     // stopy
-    const fg = [footGeometry(D.foot, D.footS, false), footGeometry(D.foot, D.footS * (D.foot === 'slon' ? 1 : 1.12), true)];
+    const fg = [footGeometry(D.foot, D.footS, false, D.limbR[0].at(-1)), footGeometry(D.foot, D.footS * (D.foot === 'slon' ? 1 : 1.12), true, D.limbR[1].at(-1))];
     this.feet = [0, 1, 2, 3].map((i) => mesh(fg[i < 2 ? 0 : 1], this.skinMat, this.root));
 
     this.phase = 0;
@@ -787,7 +843,21 @@ export class Turtle {
       this.glowMats.push(m);
     });
     this.eatDir = [0, 0, 0];
-    this.footOff = [0, 0, 0, 0];
+    // łapy: położenie stopy względem ciała, obrót względem spoczynku, stan kroku
+    this.cadence = 0;
+    this.pace = 0;
+    this.aim = [0, 0]; // wygładzona prędkość – z niej wynika cel łapy w powietrzu
+    this.duty = 0.72; // część cyklu, w której stopa stoi
+    this.legs = D.feet.map((f) => ({ x: f[0], z: f[2], yaw: 0, lift: 0, swing: false, g0: 0, from: [0, 0, 0], vel: [0, 0, 0], ground: [0, 0] }));
+    // ogon: łańcuch członów, każdy ze sprężyną na skręt w bok i w pionie
+    const joints = D.tail.end[2] < -0.9 ? 6 : 4;
+    this.tail = {
+      yaw: Array.from({ length: joints }, () => [0, 0]),
+      bend: Array.from({ length: joints }, () => [0, 0]),
+      pts: Array.from({ length: joints + 1 }, () => [0, 0, 0]),
+      ground: [0, 0],
+    };
+    this.swimS = [0, 0];
     this.blink = 2;
     this.update(0.016, {});
   }
@@ -815,16 +885,14 @@ export class Turtle {
     const time = this.time;
     const speed = st.speed ?? 0;
     const turn = st.turn ?? 0;
-    const eff = Math.sign(speed || 1) * (Math.abs(speed) + Math.abs(turn) * 0.28);
-    a.amp = damp(a.amp, clamp(Math.abs(eff) / 0.45), 8, dt);
+    const pace = Math.hypot(speed, turn * 0.7); // średnia prędkość stóp względem ciała
+    a.amp = damp(a.amp, clamp(pace / 0.45), 6, dt);
     a.def = damp(a.def, st.defend ? 1 : 0, st.defend ? 11 : 6, dt);
-    a.swim = damp(a.swim, st.swim ? 1 : 0, 6, dt);
+    a.swim = clamp(spring(this.swimS, st.swim ? 1 : 0, 9, dt));
     a.turn = damp(a.turn, turn, 5, dt);
     a.bask = damp(a.bask, st.bask ? 1 : 0, 1.6, dt);
     a.flinch = damp(a.flinch, 0, 4, dt);
-    const duty = 0.68;
-    const strideLen = (2 * D.stride) / duty;
-    this.phase += (eff * dt) / strideLen;
+    this.#gait(dt, st, speed, turn, pace);
     this.sPhase += dt * (1.1 + Math.min(3, Math.abs(speed)) * 1.5 + Math.abs(st.vy ?? 0));
     const def = a.def;
     const breath = Math.sin(time * 1.7) * 0.006;
@@ -857,10 +925,12 @@ export class Turtle {
     // --- tułów
     const gait = this.phase * TAU;
     const land = 1 - a.swim;
-    const bodyY = mix(mix(D.lift, D.lift * 0.86, a.bask), D.liftDef, def * land) + breath + Math.abs(Math.sin(gait)) * D.sway * a.amp * land - a.flinch * 0.04;
+    const bodyY = mix(mix(D.lift, D.lift * 0.86, a.bask), D.liftDef, def * land) + breath + Math.sin(gait) ** 2 * D.sway * a.amp * land - a.flinch * 0.04;
     this.body.position.set(Math.sin(gait) * D.sway * a.amp * land, bodyY, 0);
     this.body.rotation.set(Math.sin(gait * 2) * 0.012 * a.amp * land, 0, Math.sin(gait) * 0.028 * a.amp * land + a.turn * 0.02 * a.swim);
     const dyBody = bodyY - D.lift;
+    const swayX = this.body.position.x;
+    const rollZ = this.body.rotation.z;
 
     // --- głowa i szyja
     this.blink -= dt;
@@ -905,35 +975,28 @@ export class Turtle {
     this.tubes.set(0, nb, [nb[0], nb[1] + d * 0.12, nb[2] + d], [hx - fx * d, hy - fy * d, hz - fz * d], [hx + fx * 0.02, hy + fy * 0.02, hz + fz * 0.02]);
 
     // --- łapy
-    const OFF = [0, 0.5, 0.58, 0.08]; // LP, PP, LT, PT (lewa = +X)
     for (let i = 0; i < 4; i++) {
       const front = i < 2;
       const side = i % 2 === 0 ? 1 : -1;
       const hip = D.hips[i];
       const ft = D.feet[i];
-      let f = (this.phase + OFF[i]) % 1;
-      if (f < 0) f += 1;
-      let s;
-      let lift = 0;
-      if (f < duty) s = 1 - 2 * (f / duty);
-      else {
-        const g = (f - duty) / (1 - duty);
-        s = -1 + 2 * (g * g * (3 - 2 * g));
-        lift = Math.sin(g * Math.PI) * D.liftH;
-      }
-      let x = ft[0];
-      let y = ft[1] + lift * a.amp;
-      let z = ft[2] + s * D.stride * a.amp;
+      const leg = this.legs[i];
       // dopasowanie do podłoża
-      const tgt = st.ground && a.swim < 0.5 ? clamp(st.ground(x, z), -0.14, 0.16) : 0;
-      this.footOff[i] = damp(this.footOff[i], tgt, 14, dt);
-      y += this.footOff[i] * (1 - def * 0.5);
-      let fpitch = lift * 2.2 * a.amp;
+      const tgt = st.ground && a.swim < 0.5 ? clamp(st.ground(leg.x, leg.z), -0.14, 0.16) : 0;
+      spring(leg.ground, tgt, 24, dt);
+      const peel = this.#peel(i) * D.peel * a.amp * land;
+      let x = leg.x;
+      let z = leg.z;
+      // przy odbiciu stopa obraca się na palcach, więc nadgarstek idzie w górę
+      let y = ft[1] + leg.lift + leg.ground[0] * (1 - def * 0.5) + Math.sin(Math.max(0, peel)) * 0.1 * D.footS;
+      let fpitch = peel;
       let froll = 0;
-      let fyaw = side * (front ? 0.22 : 0.35);
+      let fyaw = side * (front ? 0.22 : 0.35) + leg.yaw;
       if (a.swim > 0.01) {
         // wiosłowanie: przeciwległe łapy na przemian
-        const sp = this.sPhase * 1.6 + (i === 0 || i === 3 ? 0 : Math.PI);
+        const sp0 = this.sPhase * 1.6 + (i === 0 || i === 3 ? 0 : Math.PI);
+        const sp = sp0 - 0.3 * Math.cos(sp0); // szybsze odepchnięcie, wolniejszy powrót
+        const blade = sp - 0.4; // dłoń podąża za ramieniem
         const pw = 0.35 + 0.65 * Math.min(1, a.amp + 0.15);
         const sx = ft[0] * 1.12 + side * 0.05 * Math.cos(sp);
         const sy = D.lift - 0.2 + 0.07 * Math.sin(sp + 0.6) * pw;
@@ -941,7 +1004,7 @@ export class Turtle {
         x = mix(x, sx, a.swim);
         y = mix(y, sy, a.swim);
         z = mix(z, sz, a.swim);
-        fpitch = mix(fpitch, front ? 0.5 + Math.sin(sp) * 0.5 : 1.0 + Math.sin(sp) * 0.45, a.swim);
+        fpitch = mix(fpitch, front ? 0.5 + Math.sin(blade) * 0.5 : 1.0 + Math.sin(blade) * 0.45, a.swim);
         fyaw = mix(fyaw, side * (front ? 0.9 : 1.9), a.swim);
         froll = -side * 0.35 * a.swim;
       }
@@ -964,33 +1027,187 @@ export class Turtle {
       const foot = this.feet[i];
       foot.position.set(x, y, z);
       foot.rotation.set(fpitch, fyaw, froll, 'YXZ');
-      const hy2 = hip[1] + dyBody;
-      const h0 = [hip[0] * (1 - def * 0.12), hy2, hip[2]];
-      const kx = side * D.bow[0] * (1 + def * (this.id === 'ameryka' ? 0.3 : 0.6));
+      const hy2 = hip[1] + dyBody + rollZ * hip[0];
+      const h0 = [hip[0] * (1 - def * 0.12) + swayX, hy2, hip[2]];
+      const fold = (leg.lift / D.liftH) * land * (1 - def); // zgięcie łokcia i kolana w powietrzu
+      const kx = side * D.bow[0] * (1 + def * (this.id === 'ameryka' ? 0.3 : 0.6) + fold * 0.3);
       const kz = (front ? 1 : -1) * D.bow[1];
       const mx = mix(h0[0], x, 0.45) + kx;
       const mz = mix(h0[2], z, 0.4) + kz;
-      const up = 0.035;
+      // staw obraca się razem ze stopą, a łapa wchodzi w niego od góry
+      const w = J.set(0, 0.03, 0).applyQuaternion(foot.quaternion);
+      const ex = x + w.x;
+      const ey = y + w.y;
+      const ez = z + w.z;
+      const v = (D.foot === 'slon' ? 0.75 : 0.2) * (1 - def) * land;
+      const rise = Math.max(0.05, (h0[1] - y) * 0.42);
       this.tubes.set(
         1 + i,
-        [h0[0] - side * 0.06, h0[1] + 0.02, h0[2]],
-        [mx, mix(h0[1], y, 0.25) + 0.05 * (1 - def), mz],
-        [mix(mx, x, 0.7), mix(h0[1], y, 0.65), mix(mz, z, 0.7)],
-        [x, y + up, z],
+        [h0[0] - side * 0.1, h0[1] + 0.02, h0[2]],
+        [mx, mix(h0[1], y, 0.25) + 0.05 * (1 - def) + fold * 0.03, mz],
+        [mix(mix(mx, x, 0.7), ex, v), mix(mix(h0[1], y, 0.65), ey + rise, v), mix(mix(mz, z, 0.7), ez + (w.z / 0.03) * rise, v)],
+        [ex, ey, ez],
       );
     }
 
     // --- ogon
-    const tl = D.tail;
-    const sw = Math.sin(gait + 0.5) * 0.07 * a.amp + Math.sin(time * 0.8) * 0.02 + a.swim * Math.sin(this.sPhase * 1.6) * 0.05 - a.turn * 0.12;
-    const long = tl.end[2] < -0.9 ? 1 : 0.35;
-    const ty = mix(tl.end[1], D.lift - 0.08, a.swim) + def * (0.05 - tl.end[1]) * 0.6;
-    const curl = def * (this.id === 'galapagos' ? 0.1 : 0.28);
-    const e = [tl.end[0] + sw * 2.2 * long + curl, ty + (this.footOff[2] + this.footOff[3]) * 0.4, mix(tl.end[2], tl.end[2] * 0.8, def)];
-    const b0 = [tl.base[0], tl.base[1] + dyBody, tl.base[2]];
-    const L = b0[2] - e[2];
-    this.tubes.set(5, b0, [sw * 0.3, b0[1] - 0.03, b0[2] - L * 0.33], [sw * long + curl * 0.6, mix(b0[1], e[1], 0.75), b0[2] - L * 0.7], e);
+    this.#tail(dt, gait, dyBody, swayX);
     this.tubes.commit();
+  }
+
+  /**
+   * Krok: stopa w podporze stoi nieruchomo w świecie (względem ciała cofa się dokładnie o ruch żółwia),
+   * a w przeniesieniu płynie łukiem do miejsca kolejnego podparcia. Po zatrzymaniu łapy same się dostawiają.
+   */
+  #gait(dt, st, speed, turn, pace) {
+    const D = this.D;
+    const legs = this.legs;
+    // na stromym brzegu chwilowa prędkość drga co klatkę; podpora musi ją śledzić, łuk w powietrzu nie
+    const vAim = spring(this.aim, speed, 14, dt);
+    if (st.swim) {
+      for (let i = 0; i < 4; i++) {
+        const l = legs[i];
+        l.swing = false;
+        l.x = damp(l.x, D.feet[i][0], 5, dt);
+        l.z = damp(l.z, D.feet[i][2], 5, dt);
+        l.yaw = damp(l.yaw, 0, 5, dt);
+        l.lift = damp(l.lift, 0, 5, dt);
+      }
+      return;
+    }
+    this.pace = damp(this.pace, pace, 8, dt);
+    const duty = (this.duty = mix(0.72, 0.61, smooth(0.1, 1.1, this.pace)));
+    const moving = pace > 0.03;
+    const loose = legs.some((l, i) => l.swing || Math.hypot(l.x - D.feet[i][0], l.z - D.feet[i][2]) > 0.02 || Math.abs(l.yaw) > 0.04);
+    const goal = moving ? Math.max(SETTLE, Math.min(2.5, (duty * (this.pace + V0)) / (2 * D.stride))) : loose ? SETTLE : 0;
+    this.cadence = moving || loose ? Math.max(0.4, damp(this.cadence, goal, 8, dt)) : 0;
+    this.phase += this.cadence * dt;
+    if (!this.cadence) return;
+    const tStance = duty / this.cadence;
+    const tSwing = (1 - duty) / this.cadence;
+    const reach = D.stride * 1.35;
+    for (let i = 0; i < 4; i++) {
+      const l = legs[i];
+      const [rx, , rz] = D.feet[i];
+      const f = (this.phase + OFF[i]) % 1;
+      const air = (f - duty) / (1 - duty); // postęp przeniesienia
+      if (l.swing && f < duty) {
+        l.swing = false;
+        l.lift = 0;
+      } else if (!l.swing && air >= 0 && air < 0.4) {
+        // krok może ruszyć w trakcie fazy (np. po wyjściu z wody) – łuk liczymy od tego miejsca
+        l.swing = true;
+        l.g0 = air;
+        l.from[0] = l.x;
+        l.from[1] = l.z;
+        l.from[2] = l.yaw;
+        l.vel[0] = -turn * l.z;
+        l.vel[1] = turn * l.x - speed;
+        l.vel[2] = -turn;
+      }
+      if (!l.swing) {
+        const vx = -turn * l.z;
+        const vz = turn * l.x - speed;
+        l.x += vx * dt;
+        l.z += vz * dt;
+        l.yaw = clamp(l.yaw - turn * dt, -0.7, 0.7);
+        const d = Math.hypot(l.x - rx, l.z - rz);
+        if (d > reach) {
+          l.x = rx + ((l.x - rx) * reach) / d;
+          l.z = rz + ((l.z - rz) * reach) / d;
+        }
+        continue;
+      }
+      // cel: tak daleko przed spoczynkiem, by środek podporu wypadł dokładnie w nim
+      const ux = -turn * rz;
+      const uz = turn * rx - vAim;
+      let ax = (-ux * tStance) / 2;
+      let az = (-uz * tStance) / 2;
+      const k = Math.min(1, (D.stride * 1.15) / (Math.hypot(ax, az) || 1));
+      ax *= k;
+      az *= k;
+      const g = clamp((air - l.g0) / (1 - l.g0));
+      const tAir = tSwing * (1 - l.g0);
+      const tx = rx + ax;
+      const tz = rz + az;
+      l.x = glide(l.from[0], tx, l.vel[0] * tAir, ux * tAir, g);
+      l.z = glide(l.from[1], tz, l.vel[1] * tAir, uz * tAir, g);
+      l.yaw = glide(l.from[2], clamp((turn * tStance) / 2, -0.45, 0.45), l.vel[2] * tAir, -turn * tAir, g);
+      const far = smooth(0, D.stride, Math.hypot(tx - l.from[0], tz - l.from[1]) + Math.abs(l.from[2]) * 0.2);
+      l.lift = Math.sin(g * Math.PI) ** 2 * D.liftH * far;
+    }
+  }
+
+  /** Obrót stopy w kroku (−1..1): odbicie z palców, a przed postawieniem lekko uniesione palce. */
+  #peel(i) {
+    const duty = this.duty;
+    const f = (this.phase + OFF[i]) % 1;
+    if (f < duty) return smooth(duty * 0.7, duty, f);
+    const g = (f - duty) / (1 - duty);
+    return 1 - smooth(0, 0.6, g) - 0.4 * smooth(0.35, 0.75, g) * (1 - smooth(0.75, 1, g));
+  }
+
+  /** Ogon: fala biegnąca od nasady ku końcowi; dalsze człony reagują później, więc ogon wlecze się w zakręcie. */
+  #tail(dt, gait, dyBody, swayX) {
+    const { D, a, time } = this;
+    const { yaw, bend, pts, ground } = this.tail;
+    const def = a.def;
+    const tl = D.tail;
+    const n = yaw.length;
+    const per = 6 / n;
+    const live = 1 - def * 0.85;
+    // kształt spoczynkowy: krzywa od nasady do końca
+    spring(ground, (this.legs[2].ground[0] + this.legs[3].ground[0]) * 0.4, 9, dt);
+    const by = tl.base[1] + dyBody;
+    const bz = tl.base[2];
+    const ex = tl.end[0];
+    const ey = mix(tl.end[1], D.lift - 0.08, a.swim) + def * (0.05 - tl.end[1]) * 0.6 + ground[0];
+    const ez = mix(tl.end[2], tl.end[2] * 0.8, def);
+    const L = bz - ez;
+    const curl = def * (this.id === 'galapagos' ? 0.1 : 0.17);
+    let px = 0;
+    let py = 0;
+    let pz = 0;
+    let ang = 0;
+    for (let j = 0; j <= n; j++) {
+      const t = j / n;
+      const q = 1 - t;
+      const w1 = 3 * q * q * t;
+      const w2 = 3 * q * t * t;
+      const w3 = t * t * t;
+      const x = tl.base[0] * q * q * q + ex * w3;
+      const y = by * q * q * q + (by - 0.03) * w1 + mix(by, ey, 0.75) * w2 + ey * w3;
+      const z = bz * q * q * q + (bz - L * 0.33) * w1 + (bz - L * 0.7) * w2 + ez * w3;
+      const p = pts[j];
+      if (j === 0) {
+        p[0] = x + swayX;
+        p[1] = y;
+        p[2] = z;
+      } else {
+        const k = j - 1;
+        const grow = 0.55 + 0.45 * t;
+        const wave =
+          Math.sin(gait + 0.5 - k * 0.75 * per) * 0.075 * a.amp * (1 - a.swim) +
+          Math.sin(this.sPhase * 1.6 - k * 0.75 * per) * 0.085 * a.swim +
+          Math.sin(time * 0.8 - k * 0.5 * per) * 0.03 +
+          Math.sin(time * 0.33 + 1 - k * 0.3 * per) * 0.025;
+        const w = 15 - 9 * t;
+        ang += spring(yaw[k], per * (wave * grow * live + a.turn * 0.05 * live + curl), w, dt);
+        const lift = spring(bend[k], per * live * Math.sin(gait * 2 - k * 0.6 * per) * 0.01 * a.amp, w, dt);
+        const s = Math.sin(ang);
+        const c = Math.cos(ang);
+        const dx = x - px;
+        const dz = z - pz;
+        // dodatni kąt odchyla ogon w stronę +X
+        p[0] = pts[k][0] + dx * c - dz * s;
+        p[1] = pts[k][1] + (y - py) + Math.max(0, lift) * L * 0.5;
+        p[2] = pts[k][2] + dx * s + dz * c;
+      }
+      px = x;
+      py = y;
+      pz = z;
+    }
+    this.tubes.setPath(5, pts);
   }
 
   /** Delikatne rozjaśnienie nocą, aby żółw pozostał czytelny. */
