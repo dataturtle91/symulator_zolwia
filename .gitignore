@@ -1,0 +1,8 @@
+node_modules/
+dist/
+tests/wyniki/
+
+# materiały robocze i paczki – nie publikować
+referencje/
+prompt.md
+*.zip
