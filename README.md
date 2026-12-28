@@ -38,6 +38,8 @@ Po instalacji zależności gra nie pobiera niczego z sieci. Modele, tekstury i d
 ## Zasady
 
 - Porcja pokarmu daje 10 punktów (w Ameryce 15) i odrasta po 30 s. Cel dnia to 15 porcji.
+- Ryby, raki, żaby i kijanki są płochliwe. Dobrze widzą z przodu i z boków, od tyłu dopiero z bliska. Nad zaniepokojonym zwierzęciem pojawia się wykrzyknik: po niecałej sekundzie ucieka, chyba że żółw się zatrzyma w porę. Powolny ruch i muł na skorupie pomagają się zakraść, a każda kolejna ucieczka jest krótsza.
+- Ukleja, okoń, sum, rak i żaba dają 5 punktów więcej.
 - Drapieżnik ostrzega przez 3 s, potem atakuje raz. Shift w chwili ataku lub wyjście z zasięgu chroni wynik, trafienie zabiera 10 punktów.
 - Doba to 135 s dnia, 45 s zmierzchu i 10 s nocy. Nocą poza schronieniem tracisz 2 punkty co 2,5 s.
 - O zmierzchu strzałka prowadzi do najbliższej kryjówki, oznaczonej księżycem z listkiem. Trzeba wejść klawiszem E.
@@ -54,7 +56,7 @@ Domyślnie gra sama obniża jakość (rozdzielczość, cienie, zasięg roślinno
 | `src/config.js` | wszystkie wartości balansu i opisy gatunków |
 | `src/main.js` | jedna pętla animacji, przełączanie menu i wyprawy, pauza, jakość |
 | `src/core/` | sterowanie, kamera, niebo, woda, materiały, tekstury, efekty |
-| `src/game/` | wyprawa, gracz, pokarm, drapieżniki, fauna, doba i pogoda |
+| `src/game/` | wyprawa, gracz, pokarm, płochliwość zdobyczy, drapieżniki, fauna, doba i pogoda |
 | `src/maps/` | trzy mapy, kolizje i kryjówki |
 | `src/models/` | żółwie, zwierzęta i rośliny |
 | `src/ui/`, `src/audio/` | menu, HUD, style, synteza dźwięku |

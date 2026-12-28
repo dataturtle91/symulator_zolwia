@@ -252,8 +252,8 @@ function foods(w, start, log) {
     { id: 'rzesa', name: 'rzęsa wodna', plant: true, geo: P.duckweedFoodGeometry(), mat: P.duckweedFoodMaterial(K), color: '#9cc53e', r: 0.34, float: true, items: withY([by(9.6, -1.2), by(10.5, 1.4), ...S(24, 32, -9, -1.6, 2.4)], () => 0.004) },
     { id: 'slimak', name: 'ślimak wodny', geo: A.snailGeometry(), mat: w.A.mat, color: '#a07a44', r: 0.1, items: withY([...S(20, 33, -8, -1.4, 2.4)], (p, h) => h + 0.0).concat([{ ...by(4.1, 0.05), y: 'log', ry: 0.4, s: 1.15 }]) },
     { id: 'larwa', name: 'larwy ważek', geo: A.larvaeGeometry(), mat: w.A.mat, color: '#a57d3c', r: 0.16, items: withY(S(20, 34, -11, -2.4, 2.4), (p, h) => h + 0.22).map((p) => ({ ...p, s: 1.5 })) },
-    { id: 'kijanka', name: 'kijanki', geo: A.tadpolesGeometry(), mat: w.A.mat, color: '#3a3626', r: 0.18, move: { v: 0.16, R: 0.7, depth: [-2.4, -0.35] }, items: withY(S(18, 35, -5, -1.3, 2.4), (p, h) => Math.min(-0.2, h + 0.35)).map((p) => ({ ...p, s: 1.4 })) },
-    { id: 'ukleja', name: 'ukleja', geo: A.fishGeometry({ back: '#56745f', side: '#d5dcd8', belly: '#f2f3ec', fin: '#9aa58e', deep: 0.72, len: 0.42 }), mat: w.A.mat, color: '#cdd6d0', r: 0.16, move: { v: 0.42, R: 1.9, depth: [-3.6, -0.5], fish: true }, items: withY(S(20, 36, -14, -4, 3), (p, h) => Math.max(h + 0.4, -1.1 - (Math.abs(p.x * 7) % 1) * 1.4)) },
+    { id: 'kijanka', name: 'kijanki', shy: 'kijanka', geo: A.tadpolesGeometry(), mat: w.A.mat, color: '#3a3626', r: 0.18, move: { v: 0.16, R: 0.7, depth: [-2.4, -0.35] }, items: withY(S(18, 35, -5, -1.3, 2.4), (p, h) => Math.min(-0.2, h + 0.35)).map((p) => ({ ...p, s: 1.4 })) },
+    { id: 'ukleja', name: 'ukleja', shy: 'ukleja', geo: A.fishGeometry({ back: '#56745f', side: '#d5dcd8', belly: '#f2f3ec', fin: '#9aa58e', deep: 0.72, len: 0.42 }), mat: w.A.mat, color: '#cdd6d0', r: 0.16, move: { v: 0.42, R: 1.9, depth: [-3.6, -0.5], fish: true }, items: withY(S(20, 36, -14, -4, 3), (p, h) => Math.max(h + 0.4, -1.1 - (Math.abs(p.x * 7) % 1) * 1.4)) },
   ];
 }
 

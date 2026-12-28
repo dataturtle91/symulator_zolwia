@@ -704,6 +704,25 @@ export const softDot = () =>
     return c;
   });
 
+/** Wykrzyknik – zaniepokojona zdobycz. */
+export const alertIcon = () =>
+  cachedCanvas('alert', () => {
+    const c = canvas(128);
+    const g = c.getContext('2d');
+    g.lineCap = 'round';
+    for (const [w, col] of [[30, 'rgba(30,22,10,.75)'], [16, '#ffd25a']]) {
+      g.strokeStyle = col;
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(64, 26);
+      g.lineTo(64, 72);
+      g.moveTo(64, 102);
+      g.lineTo(64, 102.1);
+      g.stroke();
+    }
+    return c;
+  });
+
 /** Ciepły półksiężyc z listkiem – znacznik schronienia. */
 export const shelterIcon = () =>
   cachedCanvas('shelter', () => {

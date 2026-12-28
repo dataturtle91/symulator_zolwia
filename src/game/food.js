@@ -2,12 +2,17 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { rng, clamp, damp, smooth } from '../core/noise.js';
+import { updateShy } from './shy.js';
 
 export class FoodSystem {
   constructor(world, defs, species) {
     this.w = world;
     this.S = species;
     this.items = [];
+    this.threat = { x: 0, y: 0, z: 0, pace: 0, silt: 0, hidden: false };
+    this.alerted = null; // najbardziej zaniepokojone zwierzę w pobliżu
+    this.onFlee = null;
+    this.mv = new THREE.Vector3();
     this.meshes = [];
     const r = rng(99);
     for (const d of defs) {
@@ -42,7 +47,22 @@ export class FoodSystem {
     it.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt, p) {
+  /** Punkty za porcję: płochliwa zdobycz jest warta więcej. */
+  points(it) {
+    return this.S.points + (CONFIG.shy.kinds[it.def.shy]?.bonus ? CONFIG.shy.bonus : 0);
+  }
+
+  update(dt, pl) {
+    const p = pl.pos;
+    const T = this.threat;
+    const m = pl.mouth(this.mv);
+    T.x = m.x;
+    T.y = m.y;
+    T.z = m.z;
+    T.pace = damp(T.pace, clamp(Math.abs(pl.speed) / this.S.speed.water), 9, dt);
+    T.silt = pl.silt;
+    T.hidden = pl.defend || !!pl.shelter;
+    this.alerted = null;
     for (const it of this.items) {
       if (!it.alive) {
         it.timer -= dt;
@@ -52,6 +72,10 @@ export class FoodSystem {
           it.z = it.hz;
           it.y = it.hy;
           it.k = 0.01;
+          it.fear = 0;
+          it.flee = null;
+          it.stamina = 1;
+          it.wary = 0;
         }
         continue;
       }
@@ -59,6 +83,15 @@ export class FoodSystem {
       if (grow) it.k = Math.min(1, it.k + dt * 1.4);
       const mv = it.def.move;
       const near = (it.x - p.x) ** 2 + (it.z - p.z) ** 2 < 900;
+      if (it.def.shy && near && it.k >= 0.6) {
+        if (!mv) it.t += dt;
+        if (updateShy(it, T, dt, this.w, this.onFlee)) {
+          if (mv) it.t += dt;
+          if (it.fear > (this.alerted?.fear ?? 0)) this.alerted = it;
+          this.#write(it, it.flee && mv?.fish ? Math.sin(it.t * 34) * 0.22 : 0);
+          continue;
+        }
+      }
       if (mv && near) {
         it.t += dt;
         const dx = it.hx - it.x;
@@ -121,6 +154,8 @@ export class FoodSystem {
     it.alive = false;
     it.timer = CONFIG.food.respawn;
     it.k = 0;
+    it.fear = 0;
+    it.flee = null;
     this.#write(it, 0);
   }
 

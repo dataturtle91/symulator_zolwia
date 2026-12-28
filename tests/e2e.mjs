@@ -81,6 +81,43 @@ async function open() {
   return g;
 }
 
+// --------------------------------------------------------------- płochliwość zdobyczy
+const SHY5 = ['ukleja', 'okon', 'sum', 'rak', 'zaba'];
+async function shy(g, id, kinds) {
+  // wariant: strona podejścia względem przodu zwierzęcia, odległość pyska, prędkość żółwia, muł, zakopanie
+  const trial = (kind, o) => g.ev(`(s,a,kind,o)=>{const p=s.player,f=s.food,w=s.world;
+    s.pred.list.forEach(q=>{q.state='retreat';q.cool=1e9});s.pred.active=null;s.alarm=null;s.clock.t=20;
+    const pl0=[p.pos.x,p.pos.y,p.pos.z,p.heading];
+    for(const it of f.items){ if(it.def.id!==kind) continue;
+      const keep=[it.x,it.y,it.z,it.ry]; Object.assign(it,{x:it.hx,y:it.hy,z:it.hz,alive:true,k:1,fear:0,flee:null,stamina:1,wary:0});
+      const spot=[0,.8,1.6,2.4,3.2,4,4.8,5.6].find(q=>[1,2].every(r=>{const x=it.x+Math.sin(q)*r,z=it.z+Math.cos(q)*r;const h=w.height(x,z);return kind==='zaba'?h>-.3&&h<.5:h<-.7}));
+      if(spot===undefined) continue;
+      const T=f.threat; const mx=it.x-Math.sin(spot)*o.d, mz=it.z-Math.cos(spot)*o.d;
+      if(o.behind) it.ry=it.a=spot; else it.ry=it.a=spot+Math.PI;
+      p.mouth=(v)=>v.set(mx,it.hy,mz); p.speed=o.v*s.S.speed.water; p.silt=o.silt??0; p.defend=!!o.hide; T.pace=o.v;
+      p.pos.set(mx,it.hy,mz); const x0=it.x,z0=it.z; let froze=null,fled=null,maxd=0,face=null;
+      for(let i=0;i<(o.t??3)*30;i++){ if(o.stop&&it.fear>.3) p.speed=0; const bx=it.x,bz=it.z; f.update(1/30,p); const dd=Math.hypot(it.x-x0,it.z-z0);
+        if(froze===null&&it.fear>0) froze=i/30; if(fled===null&&it.flee){fled=i/30;} if(it.flee){const c=(it.x-bx)*Math.sin(it.ry)+(it.z-bz)*Math.cos(it.ry);if(it.flee.t>.4&&face===null)face=Math.sign(c);} if(fled!==null) maxd=Math.max(maxd,Math.hypot(it.x-mx,it.z-mz)); if(fled!==null&&!it.flee) break; }
+      delete p.mouth; p.speed=0;p.silt=0;p.defend=false; p.pos.set(pl0[0],pl0[1],pl0[2]); p.heading=pl0[3];
+      const wood=w.height(it.x,it.z); [it.x,it.y,it.z,it.ry]=keep; it.fear=0;it.flee=null;it.stamina=1;it.wary=0;
+      return {froze,fled,maxd:+maxd.toFixed(2),face,h:+wood.toFixed(2)}; } return null; }`, kind, o);
+  for (const k of kinds) {
+    const front = await trial(k, { d: 1.1, v: 1 });
+    const back = await trial(k, { d: 1.1, v: 1, behind: true, t: 0.8 });
+    ok(front?.fled >= 0.35 && front.fled <= 0.9 && front.maxd > 1.5, `${id}: ${k} – od przodu zamiera na chwilę i ucieka`, front);
+    ok(back && back.fled === null, `${id}: ${k} – od tyłu nie zauważa żółwia`, back);
+    if (k === 'rak') ok(front.face === -1, `${id}: rak ucieka tyłem`);
+  }
+  const k = kinds[0];
+  const stop = await trial(k, { d: 1.6, v: 1, stop: true, t: 1.2 });
+  ok(stop && stop.froze !== null && stop.fled === null, `${id}: ${k} – zatrzymanie w porę uspokaja zwierzę`, stop);
+  const clean = await trial(k, { d: 1.75, v: 1, t: 1 });
+  const silt = await trial(k, { d: 1.75, v: 1, silt: 1, t: 1 });
+  ok(clean?.fled !== null && silt && silt.fled === null, `${id}: ${k} – muł na skorupie maskuje żółwia`, { clean, silt });
+  const hid = await trial(k, { d: 0.9, v: 0, hide: true, t: 1 });
+  ok(hid && hid.froze === null, `${id}: ${k} – zakopany żółw nie płoszy`, hid);
+}
+
 // --------------------------------------------------------------- wspólne dla gatunków
 async function species(id) {
   const g = await open();
@@ -122,15 +159,16 @@ async function species(id) {
     await g.frames(2);
     const pr = await g.text('podpowiedz');
     const before = await g.state();
+    const want = pts + (SHY5.includes(k) ? 5 : 0);
     await page.keyboard.down('KeyE');
     await g.frames(4);
     await page.keyboard.up('KeyE');
     const a = await g.state();
-    if (!(got === k && pr?.includes('Zjedz') && a.score - before.score === pts && a.food - before.food === 1)) missing.push([k, got, pr, a.score - before.score]);
+    if (!(got === k && pr?.includes('Zjedz') && a.score - before.score === want && a.food - before.food === 1)) missing.push([k, got, pr, a.score - before.score]);
     else sum++;
     await g.adv(1.1);
   }
-  ok(missing.length === 0, `${id}: każdy rodzaj pokarmu daje +${pts} i jedną porcję`, missing.length ? missing : `${sum} rodzajów`);
+  ok(missing.length === 0, `${id}: każdy rodzaj pokarmu daje +${pts} (płochliwy +${pts + 5}) i jedną porcję`, missing.length ? missing : `${sum} rodzajów`);
   // odrastanie po 30 s
   await g.toFood();
   await g.frames(2);
@@ -222,7 +260,7 @@ async function species(id) {
   await g.frames(8);
   ok((await g.text('cel'))?.includes('Cel dnia osiągnięty') && (await g.text('pokarm')) === '15/15', `${id}: cel dnia przy 15 porcjach`);
   const b15 = (await g.state()).score;
-  await g.toFood();
+  await g.toFood('!it.def.shy');
   await g.frames(2);
   await g.press('KeyE');
   ok((await g.state()).score === b15 + pts, `${id}: dalsze jedzenie nadal punktuje`);
@@ -342,6 +380,7 @@ async function tortoise(g) {
 
 async function emys(g) {
   const { page } = g;
+  await shy(g, 'polska', ['ukleja', 'kijanka']);
   await g.ev('(s)=>{s.clock.t=20;s.pred.gap=1e9}');
   await g.frames(2);
   let s = await g.state();
@@ -399,14 +438,15 @@ async function emys(g) {
 
 async function snapper(g) {
   const { page } = g;
+  await shy(g, 'ameryka', ['okon', 'sum', 'rak', 'zaba']);
   await g.ev('(s)=>{s.clock.t=20;s.pred.gap=1e9}');
-  await g.toFood('it.def.prey');
+  await g.toFood('it.def.prey && it.def.shy');
   await g.frames(4);
   ok(!!(await g.text('celownik') !== null) && /SPACJA/.test((await g.text('podpowiedz')) ?? ''), 'ameryka: celownik i podpowiedź kłapnięcia');
   const a = await g.state();
   await g.press('Space');
   const b = await g.state();
-  ok(b.score === a.score + 15 && b.food === a.food + 1, 'ameryka: Spacja chwyta zdobycz (+15)');
+  ok(b.score === a.score + 20 && b.food === a.food + 1, 'ameryka: Spacja chwyta płochliwą zdobycz (+20)');
   await g.adv(1);
   await g.toFood('it.def.plant');
   await g.frames(3);

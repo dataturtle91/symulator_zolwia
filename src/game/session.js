@@ -49,6 +49,7 @@ export class Session {
     this.player.sound = audio;
     this.scene.add(this.player.model.root);
     this.food = new FoodSystem(w, m.foods, this.S);
+    this.food.onFlee = (it) => this.#fled(it);
     this.fauna = new Fauna(w, m.fauna);
     this.pred = new PredatorSystem(w, m.predators, this.player, this.fx, {
       alert: (d) => this.#alert(d),
@@ -103,6 +104,10 @@ export class Session {
       this.scene.add(p);
       return p;
     });
+    this.mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.toTexture(T.alertIcon(), { repeat: false }), transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+    this.mark.renderOrder = 21;
+    this.mark.visible = false;
+    this.scene.add(this.mark);
     this.glow = new THREE.PointLight('#ffb45e', 0, 6, 1.6);
     this.scene.add(this.glow);
   }
@@ -149,11 +154,33 @@ export class Session {
     this.eaten++;
     this.food0++;
     this.log.push(`zjedzono:${it.def.id}`);
-    this.addScore(this.S.points, it.def.name);
+    this.addScore(this.food.points(it), it.def.name);
     if (this.food0 === SC.goal) {
       this.audio.good();
       this.hud.toast('Cel dnia osiągnięty. Możesz dalej jeść i zdobywać punkty.', 'dobre');
     }
+  }
+
+  /** Zdobycz uciekła: ślad w wodzie i jednorazowa podpowiedź, jak podejść następnym razem. */
+  #fled(it) {
+    this.log.push(`spłoszone:${it.def.id}`);
+    if (it.y < this.world.level - 0.15) {
+      this.fx.bubbles({ x: it.x, y: it.y + 0.1, z: it.z }, 4);
+      if (it.def.move?.bottom) this.fx.mud({ x: it.x, y: it.y + 0.06, z: it.z }, 4);
+    } else if (this.world.height(it.x, it.z) < this.world.level) this.fx.ring(it.x, it.z, 0.9, 1);
+    if (this.shyHint) return;
+    this.shyHint = true;
+    this.hud.toast('Zdobycz Cię zauważyła. Podejdź powoli i od tyłu.');
+  }
+
+  /** Wykrzyknik nad zwierzęciem, które znieruchomiało i zaraz ucieknie. */
+  #alertMark() {
+    const it = this.food.alerted;
+    this.mark.visible = !!it && !this.player.shelter;
+    if (!it) return;
+    this.mark.position.set(it.x, it.y + 0.42, it.z);
+    this.mark.scale.setScalar(0.2 + it.fear * 0.12);
+    this.mark.material.opacity = 0.35 + it.fear * 0.65;
   }
 
   #shelterNear() {
@@ -283,7 +310,7 @@ export class Session {
     }
     const pl = this.player;
     pl.update(dt, this.input);
-    this.food.update(dt, pl.pos);
+    this.food.update(dt, pl);
     this.pred.update(dt, true);
     this.fauna.focus = pl.pos;
     this.fauna.update(dt, pl);
@@ -328,6 +355,7 @@ export class Session {
     });
     this.world.cull(cam.position, pl.pos, q.veg);
     this.#icons(dt);
+    this.#alertMark();
     this.#hud(dt);
     this.audio.update(dt, { weather: this.env.w, night: this.env.night, under: this.under });
   }

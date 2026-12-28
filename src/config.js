@@ -9,6 +9,31 @@ export const CONFIG = {
   day: { day: 135, dusk: 45, night: 10 }, // s
   weather: { interval: 60, blend: 7 }, // s
   food: { respawn: 30, eatTime: 0.95, reachFactor: 0.5 }, // zasięg = połowa długości pancerza
+  // płochliwość zdobyczy; odległości w metrach od pyska żółwia
+  shy: {
+    view: [1.75, 2.35], // rad od kierunku patrzenia: do pierwszej wartości widzi dobrze, za drugą jest „tył”
+    quiet: 0.3, // część zasięgu, gdy żółw stoi lub dryfuje
+    silt: 0.5, // o tyle zmniejsza zasięg pełna warstwa mułu na skorupie
+    hidden: 0.25, // żółw zakopany lub schowany
+    freeze: 0.9, // s znieruchomienia przed ucieczką na granicy zasięgu…
+    panic: 1.5, // …i o tyle szybszy strach tuż przy pysku
+    calm: 1.2, // s do uspokojenia
+    wary: 5, // s po ucieczce, gdy zwierzę rozgląda się także do tyłu…
+    alarmed: 6, // …i reaguje tyle razy szybciej
+    leash: 8, // najdalej od swojego miejsca
+    tire: 0.62, // każda kolejna ucieczka jest o tyle krótsza…
+    spent: 0.2, // poniżej tej siły zwierzę jest wyczerpane i nie ucieka
+    rest: 14, // …a pełne siły wracają po tylu sekundach
+    bonus: 5, // dodatkowe punkty za płochliwą zdobycz
+    kinds: {
+      ukleja: { front: 2.7, back: 0.65, v: 6.8, dist: 3.9, bonus: true },
+      okon: { front: 2.5, back: 0.65, v: 4.2, dist: 3.2, bonus: true },
+      sum: { front: 2.3, back: 0.6, v: 3.8, dist: 2.8, bonus: true },
+      rak: { front: 2.4, back: 0.55, v: 3.8, dist: 2.3, bonus: true, reverse: true },
+      zaba: { front: 2.4, back: 0.6, v: 3.2, dist: 2.0, bonus: true, hop: true, ground: [-0.45, 0.6] },
+      kijanka: { front: 1.3, back: 0.35, v: 1.5, dist: 0.9 },
+    },
+  },
   predator: {
     warning: 3, // s ostrzeżenia przed atakiem
     retreat: 32, // s – co najmniej 30 s spokoju po ataku

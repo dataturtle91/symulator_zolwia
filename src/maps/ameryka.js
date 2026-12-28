@@ -203,12 +203,12 @@ function foods(w, start) {
   };
   const Y = (l, fn) => l.map((p) => ({ ...p, y: fn(p, w.height(p.x, p.z)) }));
   return [
-    { id: 'zaba', name: 'żaba rycząca', prey: true, geo: A.frogGeometry({ a: '#5c6b2c', b: '#9aa04c', belly: '#e0ddb4', s: 1.55, stripe: false }), mat: w.A.mat, color: '#7d8c3c', r: 0.24, items: Y([{ ...by(2.5, 0.25), ry: 3.6 }, ...S(16, 41, -0.12, 0.35)], (p, h) => Math.max(h, -0.05)) },
+    { id: 'zaba', name: 'żaba rycząca', prey: true, shy: 'zaba', geo: A.frogGeometry({ a: '#5c6b2c', b: '#9aa04c', belly: '#e0ddb4', s: 1.55, stripe: false }), mat: w.A.mat, color: '#7d8c3c', r: 0.24, items: Y([{ ...by(2.5, 0.25), ry: 3.6 }, ...S(16, 41, -0.12, 0.35)], (p, h) => Math.max(h, -0.05)) },
     { id: 'grazel', name: 'liść grążela', plant: true, geo: P.lilies(K, { seed: 9, n: 3, R: 0.4, depth: 0.5, size: 0.24, flower: 'zolta', raised: 1 })[0].geo, mat: K.solid(90, 0.05), color: '#7fa044', r: 0.34, items: Y([by(4.6, -0.7), ...S(18, 42, -0.7, -0.22, 2.6)], () => 0.006) },
     { id: 'rzesa', name: 'rzęsa wodna', plant: true, geo: P.duckweedFoodGeometry(), mat: P.duckweedFoodMaterial(K), color: '#9cc53e', r: 0.34, items: Y([by(3.8, 1.3), ...S(18, 43, -0.75, -0.2, 2.6)], () => 0.004) },
-    { id: 'rak', name: 'rak', prey: true, geo: A.crayfishGeometry(), mat: w.A.mat, color: '#a5502a', r: 0.2, move: { v: 0.14, R: 0.8, depth: [-4, -0.2], bottom: true }, items: Y([by(6.2, 0.4), ...S(24, 44, -3.7, -0.35, 2.6)], (p, h) => h).map((p) => ({ ...p, s: 1.35 })) },
-    { id: 'sum', name: 'mały sum', prey: true, geo: A.catfishGeometry(), mat: w.A.mat, color: '#6f6b56', r: 0.2, move: { v: 0.4, R: 1.7, depth: [-3.4, -0.9], low: true, fish: true }, items: Y(S(12, 45, -3.9, -1.7, 3.2), (p, h) => h + 0.35) },
-    { id: 'okon', name: 'okoń słoneczny', prey: true, geo: A.fishGeometry({ back: '#4a5a2c', side: '#b09a48', belly: '#d9803a', fin: '#6d7a45', deep: 1.5, spots: '#3f6a6a', len: 0.46 }), mat: w.A.mat, color: '#b98a45', r: 0.2, move: { v: 0.45, R: 1.8, depth: [-3.2, -0.45], low: true, fish: true }, items: Y(S(16, 46, -3.9, -0.85, 3), (p, h) => h + 0.55) },
+    { id: 'rak', name: 'rak', prey: true, shy: 'rak', geo: A.crayfishGeometry(), mat: w.A.mat, color: '#a5502a', r: 0.2, move: { v: 0.14, R: 0.8, depth: [-4, -0.2], bottom: true }, items: Y([by(6.2, 0.4), ...S(24, 44, -3.7, -0.35, 2.6)], (p, h) => h).map((p) => ({ ...p, s: 1.35 })) },
+    { id: 'sum', name: 'mały sum', prey: true, shy: 'sum', geo: A.catfishGeometry(), mat: w.A.mat, color: '#6f6b56', r: 0.2, move: { v: 0.4, R: 1.7, depth: [-3.4, -0.9], low: true, fish: true }, items: Y(S(12, 45, -3.9, -1.7, 3.2), (p, h) => h + 0.35) },
+    { id: 'okon', name: 'okoń słoneczny', prey: true, shy: 'okon', geo: A.fishGeometry({ back: '#4a5a2c', side: '#b09a48', belly: '#d9803a', fin: '#6d7a45', deep: 1.5, spots: '#3f6a6a', len: 0.46 }), mat: w.A.mat, color: '#b98a45', r: 0.2, move: { v: 0.45, R: 1.8, depth: [-3.2, -0.45], low: true, fish: true }, items: Y(S(16, 46, -3.9, -0.85, 3), (p, h) => h + 0.55) },
     { id: 'larwa', name: 'wodne bezkręgowce', prey: true, geo: A.larvaeGeometry(), mat: w.A.mat, color: '#a57d3c', r: 0.16, items: Y(S(16, 47, -3.6, -0.5, 2.8), (p, h) => h + 0.12).map((p) => ({ ...p, s: 1.5 })) },
   ];
 }
