@@ -45,7 +45,7 @@ Po instalacji zależności gra nie pobiera niczego z sieci. Modele, tekstury i d
 
 ## Jakość obrazu
 
-Domyślnie gra sama obniża jakość (rozdzielczość, cienie, zasięg roślinności, odbicia), gdy średnia spada poniżej 38 FPS. W menu i w pauzie można wybrać stały poziom.
+Domyślnie gra sama obniża jakość (rozdzielczość, cienie, zasięg roślinności, odbicia), gdy średnia spada poniżej 38 FPS. W menu i w pauzie można wybrać stały poziom. Poziom „Wysoka” dodaje cieniowanie zakamarków (AO) i delikatną poświatę.
 
 ## Budowa projektu
 

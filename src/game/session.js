@@ -4,6 +4,7 @@ import { CONFIG, SPECIES } from '../config.js';
 import { sceneUniforms } from '../core/materials.js';
 import { createWater, PlanarReflection, REFLECT_LAYER } from '../core/water.js';
 import { Effects } from '../core/effects.js';
+import { Post } from '../core/post.js';
 import { disposeTree } from '../core/geo.js';
 import * as T from '../core/textures.js';
 import { Input } from '../core/input.js';
@@ -472,13 +473,19 @@ export class Session {
     // mapa cieni odświeżana co drugą klatkę – to najdroższy element obrazu na zintegrowanej grafice
     r.shadowMap.autoUpdate = false;
     r.shadowMap.needsUpdate = this.shadowTick++ % 2 === 0;
-    r.render(this.scene, this.cam.cam);
+    if (this.post) this.post.render(r, this.scene, this.cam.cam);
+    else r.render(this.scene, this.cam.cam);
   }
 
   applyQuality(q) {
     this.env.setShadow(q.shadow);
     this.shadowTick = 0;
     this.refl?.setSize(q.reflect);
+    if (q.post) this.post ??= new Post(this.world.level);
+    else {
+      this.post?.dispose();
+      this.post = null;
+    }
   }
 
   resize(w, h) {
@@ -491,6 +498,7 @@ export class Session {
     this.hud.dispose();
     this.audio.stop();
     this.refl?.dispose();
+    this.post?.dispose();
     this.env.sun.shadow.map?.dispose();
     this.env.sun.dispose();
     this.renderer.shadowMap.autoUpdate = true;

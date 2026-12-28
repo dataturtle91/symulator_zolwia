@@ -30,7 +30,7 @@ export const CONFIG = {
   quality: {
     // poziomy automatycznej jakości: 0 = najwyższa
     levels: [
-      { name: 'Wysoka', pixelRatio: 1.5, shadow: 1024, veg: 1.0, reflect: 448, rays: true },
+      { name: 'Wysoka', pixelRatio: 1.5, shadow: 1024, veg: 1.0, reflect: 448, rays: true, post: true },
       { name: 'Średnia', pixelRatio: 0.9, shadow: 1024, veg: 0.8, reflect: 320, rays: true },
       { name: 'Niska', pixelRatio: 0.8, shadow: 512, veg: 0.62, reflect: 224, rays: true },
       { name: 'Bardzo niska', pixelRatio: 0.62, shadow: 512, veg: 0.48, reflect: 0, rays: false },

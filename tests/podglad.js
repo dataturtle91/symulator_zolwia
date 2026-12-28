@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { Turtle } from '../src/models/turtle.js';
 import * as A from '../src/models/animals.js';
+import { fox } from '../src/models/fox.js';
+import { stork } from '../src/models/stork.js';
+import { setupGrade } from '../src/core/grade.js';
 import * as P from '../src/models/plants.js';
 import { sceneUniforms } from '../src/core/materials.js';
 
@@ -10,7 +13,7 @@ const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antial
 r.setSize(innerWidth, innerHeight);
 r.shadowMap.enabled = true;
 r.shadowMap.type = THREE.PCFSoftShadowMap;
-r.toneMapping = THREE.ACESFilmicToneMapping;
+setupGrade(r);
 const s = new THREE.Scene();
 s.background = new THREE.Color('#cdd5d9');
 const U = sceneUniforms();
@@ -37,11 +40,32 @@ if (what === 'zolw') {
   });
   cam.position.set(0, 1.6, 12.2);
   cam.lookAt(0, 0.35, 0);
+} else if (what === 'zblizenie') {
+  // ?co=zblizenie&id=lis|bocian|krab|legwan – trzy ujęcia jednego modelu
+  const K = new A.AnimalKit();
+  const id = q.get('id');
+  const crab = () => {
+    const root = new THREE.Mesh(A.crabGeometry(), K.gloss);
+    root.castShadow = true;
+    return { root, update() {} };
+  };
+  const make = { lis: () => fox(K), bocian: () => stork(K), krab: crab, legwan: () => A.reptile(K, 'ladowy') }[id];
+  const [gap, y, z] = { lis: [2.3, 0.75, 7.5], bocian: [1.8, 1.25, 8], krab: [0.5, 0.05, 1.6], legwan: [1.3, 0.2, 4] }[id];
+  [[-1.5, {}], [0.5, { speed: id === 'legwan' ? 0.2 : 0.7 }], [2.4, { crouch: 1, peck: 1 }]].forEach(([a, st], i) => {
+    const m = make();
+    m.root.position.x = (i - 1) * gap;
+    m.root.rotation.y = a;
+    s.add(m.root);
+    let t = i * 3;
+    step.push((dt) => m.update((t += dt), st, dt));
+  });
+  cam.position.set(0, y + z * 0.22, z);
+  cam.lookAt(0, y, 0);
 } else if (what === 'zwierzeta') {
   const K = new A.AnimalKit();
   const list = q.get('id') === '2'
     ? [[A.finch(K), -5.5, 2.4], [A.booby(K), -4, 1.4], [A.waterfowl(K, 'krzyzowka'), -2.2, 1.2], [A.waterfowl(K, 'labedz'), 0, 1], [A.dragonfly(K), 2, 2, 1], [A.reptile(K, 'morski'), 3.6, 1.6], [A.reptile(K, 'ladowy'), 5.4, 1.6]]
-    : [[A.hawk(K), -5.8, 1.1, 1.8], [A.frigate(K), -5.8, 1, 3.6], [A.wader(K, 'bocian'), -2.6, 1], [A.wader(K, 'czapla'), -0.8, 1], [A.quadruped(K, 'lis'), 1, 1], [A.quadruped(K, 'wydra'), 3, 1], [A.reptile(K, 'aligator'), 5.6, 1]];
+    : [[A.hawk(K), -5.8, 1.1, 1.8], [A.frigate(K), -5.8, 1, 3.6], [stork(K), -2.6, 1], [A.wader(K, 'czapla'), -0.8, 1], [fox(K), 1, 1], [A.quadruped(K, 'wydra'), 3, 1], [A.reptile(K, 'aligator'), 5.6, 1]];
   for (const [m, x, k, y = 0] of list) {
     m.root.position.set(x, y, 0);
     m.root.scale.setScalar(k);

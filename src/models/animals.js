@@ -19,7 +19,7 @@ export class AnimalKit {
   }
 }
 
-function part(parent, geo, mat, pos = [0, 0, 0], shadow = true) {
+export function part(parent, geo, mat, pos = [0, 0, 0], shadow = true) {
   const g = new THREE.Group();
   g.position.set(...pos);
   const m = new THREE.Mesh(geo, mat);
@@ -28,7 +28,7 @@ function part(parent, geo, mat, pos = [0, 0, 0], shadow = true) {
   parent.add(g);
   return g;
 }
-const eye = (x, y, z, r, iris = '#1a120a') => [
+export const eye = (x, y, z, r, iris = '#1a120a') => [
   paint(ball(r, 8, { p: [x, y, z] }), (px) => (Math.abs(px) > Math.abs(x) + r * 0.45 ? [0.005, 0.005, 0.005] : C(iris))),
   paint(ball(r * 0.25, 4, { p: [x + Math.sign(x) * r * 0.8, y + r * 0.4, z + r * 0.35] }), [2, 2, 2]),
 ];
@@ -580,8 +580,9 @@ export function reptile(kit, kind) {
           [[0, 0.43, 0.0], 0.46, 0.3],
           [[0, 0.43, 0.6], 0.4, 0.27],
           [[0, 0.44, 1.05], 0.3, 0.22],
+          ...(gator ? [] : [[[0, 0.49, 1.24], 0.2, 0.17]]),
         ]),
-        { radial: 14, sub: 4, color: skin },
+        { radial: gator ? 14 : 20, sub: gator ? 4 : 6, cap: gator, color: skin },
       ),
       gator ? ridge(-1.1, 1.0, 13, [-0.24, -0.08, 0.08, 0.24], (t, x) => 0.755 - Math.abs(x) * 0.3 - Math.abs(t - 0.5) * 0.2, 0.12) : ridge(-1.1, 1.0, 15, [0], (t) => 0.74 - Math.abs(t - 0.5) * 0.2, marine ? 0.26 : 0.2),
     ]),
@@ -592,16 +593,19 @@ export function reptile(kit, kind) {
   let par = body;
   let z0 = -1.1;
   const TW = [[0.21, 0.2], [0.15, 0.17], [0.08, 0.12], [0.01, 0.02]];
+  // faktura biegnie przez człony bez przerwy, a otwarte końce chowają się jeden w drugim
+  const run = (i) => (gator ? skin : (x, y, z, u, a, cy) => skin(x, y, z + (z0 - i * TL) * k, u, a, cy));
   const TL = gator ? 0.85 : marine ? 0.95 : 0.7;
   for (let i = 0; i < 3; i++) {
     const g = merge([
       loft(
         [
+          !gator && { p: [0, 0.01 * k, 0.2 * k], rx: TW[i][0] * 0.8 * k, ry: TW[i][1] * 0.8 * k },
           { p: [0, 0, 0.04 * k], rx: TW[i][0] * k, ry: TW[i][1] * k },
           { p: [0, -0.04 * k, (-TL / 2) * k], rx: ((TW[i][0] + TW[i + 1][0]) / 2) * k, ry: ((TW[i][1] + TW[i + 1][1]) / 2) * k },
           { p: [0, -0.08 * k, -TL * k], rx: TW[i + 1][0] * k, ry: TW[i + 1][1] * k },
-        ],
-        { radial: 9, sub: 3, color: skin },
+        ].filter(Boolean),
+        { radial: gator ? 9 : 16, sub: gator ? 3 : 5, cap: gator || i === 2, color: run(i) },
       ),
       ridge(-0.05, -TL + 0.1, 6, gator && i < 2 ? [-0.06, 0.06] : [0], (t) => TW[i][1] * (1 - t * 0.4) - t * 0.08 + 0.02, gator ? 0.17 : 0.14),
     ]);
@@ -698,11 +702,54 @@ export function reptile(kit, kind) {
     return p;
   });
   let ph = Math.random() * 6;
+  /** Legwan: stopa stoi w miejscu przez większość kroku, tułów wygina się na boki, ogon idzie falą za nim. */
+  const own = ph; // każdy osobnik rozgląda się w innym rytmie
+  let amp = 0;
+  let look = 0;
+  const DUTY = 0.66;
+  const REACH = 0.5;
+  const lizard = (t, v, turn, dt) => {
+    const drive = v + Math.abs(turn) * 0.09;
+    amp += (clamp(drive * 9) - amp) * (1 - Math.exp(-6 * dt));
+    // długość cyklu wynika z zasięgu stopy, więc łapy nie ślizgają się po ziemi
+    ph = (ph + (drive * dt * DUTY) / (2 * 0.44 * k * Math.sin(REACH))) % 1;
+    const wave = ph * TAU;
+    body.rotation.y = -Math.cos(wave) * 0.13 * amp;
+    body.rotation.z = Math.sin(wave) * 0.03 * amp;
+    const breath = Math.sin(t * 1.5 + own);
+    body.rotation.x = -0.07 * (1 - amp) - 0.03 + breath * 0.006 * (1 - amp);
+    body.position.y = Math.abs(Math.sin(wave)) * 0.012 * amp;
+    legs.forEach((l, i) => {
+      const s = i % 2 ? -1 : 1;
+      const p = (ph + (i === 0 || i === 3 ? 0 : 0.5) + (i > 1 ? 0.06 : 0)) % 1;
+      const st1 = p < DUTY;
+      const f = st1 ? p / DUTY : (p - DUTY) / (1 - DUTY);
+      const e = f * f * (3 - 2 * f);
+      const a = st1 ? -REACH + 2 * REACH * f : REACH - 2 * REACH * e;
+      l.rotation.y = s * a * amp - body.rotation.y * 0.6;
+      l.rotation.z = s * (st1 ? 0 : Math.sin(f * Math.PI) * 0.42) * amp - body.rotation.z;
+    });
+    tail.forEach((q, i) => {
+      q.rotation.y = Math.cos(wave - 0.7 - i * 0.95) * (0.13 + i * 0.05) * amp + (Math.sin(t * 0.45 + own - i * 0.8) * 0.06 + 0.1 * Math.sin(own + i)) * (1 - amp) - turn * 0.12;
+      q.rotation.x = i === 0 ? 0.17 : -0.05;
+    });
+    // głowa trzyma kierunek marszu; w spoczynku krótkie zwroty i serie skinień
+    const slot = Math.floor(t * 0.38 + own);
+    const goal = (1 - amp) * Math.sin(slot * 12.9898 + own) * 0.55 + turn * 0.3;
+    look += (goal - look) * (1 - Math.exp(-5 * dt));
+    head.rotation.y = look - body.rotation.y * 0.9;
+    const nod = Math.sin(t * 0.31 + own * 3) > 0.86 ? Math.max(0, Math.sin(t * 9)) * 0.2 : 0;
+    head.rotation.x = -0.08 - nod * (1 - amp) - body.rotation.x * 0.6;
+  };
   return {
     root,
     height: gator ? 0.9 : 0.4,
     update(t, st = {}, dt = 0.016) {
       const v = st.speed ?? 0;
+      if (!gator) {
+        lizard(t, v, st.turn ?? 0, dt);
+        return;
+      }
       ph += (v * dt * 3.2) / Math.sqrt(k);
       const a = clamp(v * 1.5);
       const w = st.swim ? 0.3 : 0.1 * a + 0.03;
@@ -716,14 +763,8 @@ export function reptile(kit, kind) {
         l.rotation.y = (i % 2 ? -1 : 1) * Math.sin(ph + off[i]) * 0.5 * a * (st.swim ? 0 : 1) + (st.swim ? (i % 2 ? -1 : 1) * 1.0 : 0);
         l.rotation.z = (i % 2 ? -1 : 1) * Math.max(0, Math.cos(ph + off[i])) * 0.25 * a;
       });
-      if (jaw) {
-        jaw.rotation.x = 0.05 + (st.jaw ?? 0) * 0.55;
-        head.rotation.x = -(st.jaw ?? 0) * 0.28;
-      } else {
-        head.rotation.y = Math.sin(t * 0.37 + ph) * 0.4;
-        head.rotation.x = -0.12 + Math.max(0, Math.sin(t * 0.9)) * 0.12 * Math.sin(t * 6);
-        body.rotation.x = -0.1;
-      }
+      jaw.rotation.x = 0.05 + (st.jaw ?? 0) * 0.55;
+      head.rotation.x = -(st.jaw ?? 0) * 0.28;
     },
   };
 }
@@ -1020,25 +1061,67 @@ export function dragonfly(kit, tone = 0) {
 }
 
 // ------------------------------------------------------------------ geometrie jednoczęściowe (instancje)
+/** Krab skalny: szeroki, płaski karapaks z rysunkiem, stawowe odnóża i szczypce z dwoma palcami. */
 export function crabGeometry() {
-  const red = (x, y, z) => mixc(C('#a81f16'), C('#ee6a2a'), 0.4 + nz(x, y, z, 30) * 0.7 + y * 2);
-  return merge([
-    paint(ball([0.11, 0.05, 0.085], 10, { p: [0, 0.085, 0] }), (x, y, z) => (y > 0.115 && Math.abs(x) < 0.07 ? C('#e8a23a') : red(x, y, z))),
-    ...[-1, 1].flatMap((s) => [
-      ...[0, 1, 2, 3].flatMap((i) => {
-        const a = (i - 1.6) * 0.42;
-        const k = [s * (0.17 + 0.02 * i), 0.14, -Math.sin(a) * 0.12];
-        return [
-          rod([s * 0.085, 0.08, -Math.sin(a) * 0.05], k, 0.016, 0.013, { radial: 4, color: red }),
-          rod(k, [s * (0.255 - i * 0.012), 0.0, -Math.sin(a) * 0.22], 0.012, 0.004, { radial: 4, color: red }),
-        ];
-      }),
-      rod([s * 0.075, 0.08, 0.05], [s * 0.13, 0.085, 0.13], 0.017, 0.015, { radial: 5, color: red }),
-      paint(ball([0.028, 0.026, 0.042], 7, { p: [s * 0.115, 0.085, 0.165], r: [0, -s * 0.5, 0] }), '#c43323'),
-      rod([s * 0.03, 0.12, 0.07], [s * 0.034, 0.148, 0.082], 0.007, 0.007, { radial: 4, color: () => C('#e8a23a') }),
-      paint(ball(0.0105, 5, { p: [s * 0.034, 0.152, 0.084] }), '#120808'),
-    ]),
-  ]);
+  const DARK = C('#7d1710');
+  const RED = C('#c93a1c');
+  const ORANGE = C('#e8742c');
+  const SPOT = C('#f0b45a');
+  const PALE = C('#d9c3a4');
+  const shell = ball(1, 26);
+  const P = shell.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i);
+    const y = P.getY(i);
+    const z = P.getZ(i);
+    const side = Math.abs(x);
+    // najszerszy tuż za oczami, zwężony ku tyłowi, z ząbkowanym przednim brzegiem
+    const wid = 0.118 * (1 + 0.1 * z - 0.16 * Math.max(0, -z) ** 2);
+    const rim = 1 + 0.035 * Math.sin(Math.atan2(z, x) * 22) * smooth(0.35, 0.05, Math.abs(y)) * smooth(-0.1, 0.3, z);
+    const relief = y > 0 ? 0.0035 * noise3(x * 4 + 2, y * 4, z * 4) - 0.004 * smooth(0.12, 0, Math.abs(side - 0.36 - z * 0.12)) : 0;
+    P.setXYZ(i, Math.sign(x) * Math.pow(side, 0.86) * wid * rim, 0.082 + (y > 0 ? y * 0.036 : y * 0.03) + relief, z * (z > 0 ? 0.076 : 0.088) * rim);
+  }
+  shell.computeVertexNormals();
+  paint(shell, (x, y, z) => {
+    if (y < 0.072) return mixc(PALE, RED, smooth(0.055, 0.072, y) * 0.8);
+    const n = nz(x, y, z, 26);
+    const base = mixc(mixc(DARK, RED, 0.45 + n * 0.8), ORANGE, smooth(0.06, 0.115, Math.abs(x)) * 0.7);
+    return mixc(base, SPOT, smooth(0.42, 0.62, nz(x + 3, y, z, 62)) * 0.85);
+  });
+  const limb = (x, y, z, u) => mixc(mixc(RED, ORANGE, 0.35 + nz(x, y, z, 40) * 0.6), DARK, smooth(0.8, 1, u) * 0.75);
+  const g = [shell];
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const a = 0.42 - i * 0.44; // wachlarz od przodu do tyłu
+      const len = [0.93, 1.06, 1.04, 0.86][i];
+      const at = (r, y, t = 0) => [s * (0.08 + Math.cos(a + t) * r * len), y, 0.012 - i * 0.014 + Math.sin(a + t) * r * len];
+      g.push(
+        loft(
+          [
+            { p: at(0, 0.075), rx: 0.01, ry: 0.013 },
+            { p: at(0.055, 0.108), rx: 0.0115, ry: 0.0185 },
+            { p: at(0.098, 0.128), rx: 0.009, ry: 0.012 },
+            { p: at(0.142, 0.084, -0.08), rx: 0.0075, ry: 0.0115 },
+            { p: at(0.165, 0.05, -0.12), rx: 0.0058, ry: 0.0075 },
+            { p: at(0.186, 0.0, -0.16), rx: 0.0015, ry: 0.0018 },
+          ],
+          { radial: 7, sub: 2, color: limb },
+        ),
+      );
+    }
+    // szczypce trzymane przed ciałem
+    const claw = (x, y, z) => mixc(C('#a92a1c'), C('#e0603a'), 0.45 + nz(x, y, z, 34) * 0.7);
+    const tip = (x, y, z, u) => mixc(claw(x, y, z), PALE, smooth(0.55, 1, u) * 0.8);
+    g.push(
+      loft([{ p: [s * 0.07, 0.075, 0.05], rx: 0.013, ry: 0.013 }, { p: [s * 0.118, 0.09, 0.082], rx: 0.0155, ry: 0.0165 }, { p: [s * 0.122, 0.078, 0.112], rx: 0.0125, ry: 0.0135 }], { radial: 8, sub: 3, color: limb }),
+      loft([{ p: [s * 0.124, 0.074, 0.106], rx: 0.011, ry: 0.012 }, { p: [s * 0.112, 0.074, 0.13], rx: 0.0185, ry: 0.026 }, { p: [s * 0.094, 0.072, 0.156], rx: 0.0165, ry: 0.023 }, { p: [s * 0.08, 0.07, 0.172], rx: 0.011, ry: 0.014 }], { radial: 10, sub: 3, color: claw }),
+      loft([{ p: [s * 0.082, 0.081, 0.164], rx: 0.0088, ry: 0.0095 }, { p: [s * 0.064, 0.092, 0.187], rx: 0.0068, ry: 0.0072 }, { p: [s * 0.046, 0.078, 0.201], rx: 0.0016, ry: 0.0016 }], { radial: 7, sub: 3, color: tip }),
+      loft([{ p: [s * 0.084, 0.063, 0.164], rx: 0.0098, ry: 0.0085 }, { p: [s * 0.066, 0.06, 0.186], rx: 0.0072, ry: 0.006 }, { p: [s * 0.046, 0.071, 0.2], rx: 0.0016, ry: 0.0016 }], { radial: 7, sub: 3, color: tip }),
+      loft([{ p: [s * 0.03, 0.092, 0.062], rx: 0.0055, ry: 0.0055 }, { p: [s * 0.036, 0.118, 0.074], rx: 0.0048, ry: 0.0048 }], { radial: 6, sub: 2, up: [0, 0, 1], color: () => ORANGE }),
+      paint(ball([0.0088, 0.0098, 0.0088], 9, { p: [s * 0.0365, 0.122, 0.076] }), '#1a0a10'),
+    );
+  }
+  return merge(g);
 }
 
 export function fishGeometry({ back = '#4f6468', side = '#b9c4c0', belly = '#e4e6dc', fin = '#b0452c', deep = 1, spots = null, len = 0.5 }) {

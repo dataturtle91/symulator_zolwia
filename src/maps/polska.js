@@ -2,6 +2,8 @@
 import { World } from './world.js';
 import * as P from '../models/plants.js';
 import * as A from '../models/animals.js';
+import { fox as foxModel } from '../models/fox.js';
+import { stork as storkModel } from '../models/stork.js';
 import * as T from '../core/textures.js';
 import { reedShelter, rootShelter } from './shelters.js';
 import { fbm2, noise2, smooth, clamp, rng } from '../core/noise.js';
@@ -76,7 +78,7 @@ export function build(scene, U) {
       s[1] = gg;
       s[2] = 0;
     },
-    { caustic: 0.85, wetColor: 0.3 },
+    { caustic: 0.85, wetColor: 0.3, dapple: 0.5 },
   );
   const K = w.K;
   const r = rng(17);
@@ -285,7 +287,7 @@ function predators(w) {
   const fox = ring(3.4, Math.PI * 1.02, Math.PI * 1.78, 9);
   const stork = ring(-1.5, 2.2, 3.7, 8);
   return [
-    { kind: 'lis', name: 'Lis rudy', make: () => A.quadruped(w.A, 'lis'), path: [...fox, ...fox.slice(1, -1).reverse()], speed: 1.15, chase: 2.7, detect: 8.5, attack: 2.0, scale: 1.45, minH: -0.35, maxH: 9 },
-    { kind: 'bocian', name: 'Bocian biały', make: () => A.wader(w.A, 'bocian'), path: [...stork, ...stork.slice(1, -1).reverse()], speed: 0.5, chase: 1.7, detect: 7.5, attack: 2.0, scale: 1.25, minH: -1.0, maxH: 0.7, noDeep: -1.4 },
+    { kind: 'lis', name: 'Lis rudy', make: () => foxModel(w.A), path: [...fox, ...fox.slice(1, -1).reverse()], speed: 1.15, chase: 2.7, detect: 8.5, attack: 2.0, scale: 1.45, minH: -0.35, maxH: 9 },
+    { kind: 'bocian', name: 'Bocian biały', make: () => storkModel(w.A), path: [...stork, ...stork.slice(1, -1).reverse()], speed: 0.5, chase: 1.7, detect: 7.5, attack: 2.0, scale: 1.25, minH: -1.0, maxH: 0.7, noDeep: -1.4 },
   ];
 }

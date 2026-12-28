@@ -10,6 +10,7 @@ import '@fontsource/roboto-condensed/latin-ext-700.css';
 import './ui/style.css';
 import * as THREE from 'three';
 import { CONFIG, SPECIES } from './config.js';
+import { setupGrade } from './core/grade.js';
 import { AudioEngine } from './audio/audio.js';
 import { Menu } from './ui/menu.js';
 import { Session } from './game/session.js';
@@ -43,8 +44,7 @@ class App {
     const r = this.renderer;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.12;
+    setupGrade(r);
     r.info.autoReset = false;
     this.audio = new AudioEngine();
     this.menu = null;

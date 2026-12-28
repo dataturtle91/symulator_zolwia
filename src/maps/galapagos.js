@@ -214,14 +214,13 @@ function fauna(w, shore, r) {
   const big = shore.filter((p) => p.s > 0.85 && p.y > -0.7).sort((a, b) => Math.hypot(a.x, a.z + 10) - Math.hypot(b.x, b.z + 10));
   const top = (p) => p.y + p.s * 0.6;
   const out = [];
-  for (const p of big.slice(0, 4)) out.push({ type: 'stoi', model: A.reptile(A2, 'morski'), x: p.x, y: top(p), z: p.z, ry: r() * 6.28, scale: 1.35 });
+  for (const p of big.slice(0, 2)) out.push({ type: 'stoi', model: A.reptile(A2, 'morski'), x: p.x, y: top(p), z: p.z, ry: r() * 6.28, scale: 1.35 });
   for (const p of big.slice(4, 6)) out.push({ type: 'stoi', model: A.booby(A2), x: p.x, y: top(p) - 0.04, z: p.z, ry: r() * 6.28, scale: 1 });
-  out.push({ type: 'chodzi', model: A.reptile(A2, 'ladowy'), x: 6, z: -28, area: 5, speed: 0.28, scale: 1.4, r: 0.5 });
   out.push({ type: 'chodzi', model: A.reptile(A2, 'ladowy'), x: 18, z: 14, area: 6, speed: 0.25, scale: 1.4, r: 0.5 });
   const crabs = [];
   for (const p of shore.filter((q) => q.y > -0.9 && q.s < 1.1).slice(0, 16)) crabs.push({ x: p.x + r.range(-1.2, 1.2), z: p.z + r.range(-1.2, 1.2) });
   for (let i = 0; i < 6; i++) crabs.push({ x: coast(-14 + i * 2) + r.range(0.5, 3), z: -14 + i * 2 });
-  out.push({ type: 'kraby', geo: A.crabGeometry(), mat: A2.mat, items: crabs, rocks: shore });
+  out.push({ type: 'kraby', geo: A.crabGeometry(), mat: A2.gloss, items: crabs, rocks: shore });
   for (let i = 0; i < 4; i++) out.push({ type: 'zieba', model: A.finch(A2), x: 2 + i * 3, z: -20 + i * 6, scale: 1.3 });
   for (let i = 0; i < 3; i++) out.push({ type: 'krazy', model: A.frigate(A2), cx: -42 - i * 9, cz: 6 + i * 16, R: 17 + i * 6, h: 13 + i * 4, speed: 0.17 - i * 0.03, scale: 1.5, ph: i * 2 });
   return out;

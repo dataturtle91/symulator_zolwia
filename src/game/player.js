@@ -27,6 +27,7 @@ export class Player {
     this.still = 0;
     this.bask = false;
     this.snapCd = 0;
+    this.silt = 0; // 0..1 – ile mułu leży na pancerzu
     this.lungeV = 0;
     this.busy = 0; // blokada na czas gryzienia
     this.shelter = null;
@@ -223,6 +224,7 @@ export class Player {
     this.bask = S.id === 'polska' && this.onLog && p.y > w.level - 0.1 && this.still > CONFIG.bask.delay;
 
     this.#wake(dt, real);
+    this.#settle(dt, floor, real);
     this.model.update(dt, {
       speed: Math.sign(this.speed || 1) * Math.min(Math.abs(this.speed), real + 0.05),
       turn: this.turn,
@@ -233,6 +235,20 @@ export class Player {
       ground: this.swim ? null : (fx, fz) => this.#footGround(fx, fz),
     });
     this.#place();
+  }
+
+  /** Muł opada na zakopanego żółwia, a potem spłukuje go ruch w wodzie. Na lądzie zasycha i trzyma się dłużej. */
+  #settle(dt, floor, real) {
+    const p = this.pos;
+    this.buried = this.defend && !this.onLog && p.y - floor < 0.02 && (this.inWater || this.S.canSnap);
+    if (this.buried) this.silt = Math.min(1, this.silt + dt / 3.5);
+    else if (this.silt > 0) {
+      const rate = this.inWater ? 0.03 + Math.min(real, 1.5) * 0.07 : 0.008;
+      if (this.inWater && real > 0.3 && this.silt > 0.25 && Math.random() < dt * 5 * this.silt)
+        this.fx.mud({ x: p.x - Math.sin(this.heading) * 0.35, y: p.y + this.S.bodyHeight * 0.7, z: p.z - Math.cos(this.heading) * 0.35 }, 1);
+      this.silt = Math.max(0, this.silt - rate * dt);
+    }
+    this.model.silt.uSilt.value = this.silt;
   }
 
   #footGround(fx, fz) {

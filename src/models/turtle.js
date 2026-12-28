@@ -684,6 +684,45 @@ class Tubes {
   }
 }
 
+/** Muł osiadający z góry: gromadzi się na płaskich miejscach i w rowkach tarczek. u: { uSilt, uSiltCol } */
+function siltLayer(mat, u, k) {
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSiltP; varying float vSiltUp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSiltP = position; vSiltUp = normalize(objectNormal).y;');
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform float uSilt; uniform vec3 uSiltCol; varying vec3 vSiltP; varying float vSiltUp;
+        float siltH(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        float siltN(vec3 x) {
+          vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+          return mix(mix(mix(siltH(i), siltH(i + vec3(1,0,0)), f.x), mix(siltH(i + vec3(0,1,0)), siltH(i + vec3(1,1,0)), f.x), f.y),
+                     mix(mix(siltH(i + vec3(0,0,1)), siltH(i + vec3(1,0,1)), f.x), mix(siltH(i + vec3(0,1,1)), siltH(i + vec3(1,1,1)), f.x), f.y), f.z);
+        }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        float silt = 0.;
+        if (uSilt > .003) {
+          float n = siltN(vSiltP * 9.) * .55 + siltN(vSiltP * 27.) * .3 + siltN(vSiltP * 90.) * .15;
+          float groove = 0.;
+          #ifdef USE_NORMALMAP
+            groove = min(length(texture2D(normalMap, vNormalMapUv).xy - .5) * 1.5, .4);
+          #endif
+          float lie = smoothstep(-.15, .8, vSiltUp) * .6 + groove + n * 1.;
+          silt = smoothstep(1.6 - uSilt * .85, 2.05 - uSilt * .7, lie) * ${k.toFixed(2)};
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSiltCol * (.7 + n * .6), silt);
+        }`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .95, silt);');
+  };
+  mat.customProgramCacheKey = () => `mul${k}`;
+}
+
 // ------------------------------------------------------------------ żółw
 export class Turtle {
   constructor(id) {
@@ -721,6 +760,10 @@ export class Turtle {
       roughness: id === 'polska' ? 0.45 : 0.75,
       vertexColors: true,
     });
+    this.silt = { uSilt: { value: 0 }, uSiltCol: { value: new THREE.Color(id === 'ameryka' ? '#5b4d38' : '#7a6a4c') } };
+    siltLayer(shellMat, this.silt, 0.6);
+    siltLayer(this.skinMat, this.silt, 0.35);
+    siltLayer(headMat, this.silt, 0.25);
     const mesh = (g, m, parent) => {
       const o = new THREE.Mesh(g, m);
       o.castShadow = o.receiveShadow = true;

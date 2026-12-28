@@ -85,14 +85,22 @@ export class Fauna {
     return !v;
   }
 
-  _chodzi(o, dt) {
+  _chodzi(o, dt, player) {
     const p = o.root.position;
-    const go = Math.sin(o.t * 0.23) > 0.1;
-    o.sp = damp(o.sp, go ? o.speed : 0, 3, dt);
     const dx = o.hx - p.x;
     const dz = o.hz - p.z;
-    if (Math.hypot(dx, dz) > o.area) o.a += angleDelta(o.a, Math.atan2(dx, dz)) * dt;
-    o.a += Math.sin(o.t * 0.4) * 0.25 * dt;
+    const px = p.x - player.pos.x;
+    const pz = p.z - player.pos.z;
+    // schodzi żółwiowi z drogi, zanim ten do niego dojdzie
+    const flee = Math.hypot(px, pz) < (o.flee ? 5 : 3.4);
+    o.flee = flee;
+    const go = flee || Math.sin(o.t * 0.23) > 0.1;
+    o.sp = damp(o.sp, go ? o.speed * (flee ? 3 : 1) : 0, 2.5, dt);
+    let turn = Math.sin(o.t * 0.4) * 0.25;
+    if (flee) turn = clamp(angleDelta(o.a, Math.atan2(px, pz)) * 2, -1.6, 1.6);
+    else if (Math.hypot(dx, dz) > o.area) turn = clamp(angleDelta(o.a, Math.atan2(dx, dz)), -0.8, 0.8);
+    o.turn = damp(o.turn ?? 0, go ? turn : 0, 4, dt);
+    o.a += o.turn * dt;
     const c = { x: p.x + Math.sin(o.a) * o.sp * dt, z: p.z + Math.cos(o.a) * o.sp * dt };
     if (o.col) o.col.top = -999; // nie zderzaj się z własną kolizją
     if (this.w.resolve(c, 0.5, p.y, 0.6)) o.a += dt * 1.5;
@@ -106,7 +114,7 @@ export class Fauna {
       o.col.top = p.y + 0.8;
     }
     o.root.rotation.y = o.a;
-    if (!this.#far(o)) o.model.update(o.t, { speed: o.sp }, dt);
+    if (!this.#far(o)) o.model.update(o.t, { speed: o.sp / (o.scale ?? 1), turn: o.turn }, dt);
   }
 
   _krazy(o, dt) {
