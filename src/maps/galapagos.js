@@ -23,7 +23,12 @@ export function heightFn(x, z) {
   h += fbm2(x * 0.28, z * 0.28, 3) * 0.22 * smooth(-1, 4, s);
   // krawędź mapy: wał lawowy
   const e = Math.max(Math.abs(z) - 52, x - 52);
-  if (s > -4) h += 8.5 * smooth(0, 6, e) * smooth(-4, 3, s) * (1 + 0.35 * noise2(x * 0.16, z * 0.16));
+  if (s > -4 && e > 0) {
+    // żleby i skalne żebra zamiast gładkiej ściany
+    const along = Math.abs(z) - 52 > x - 52 ? x : z;
+    const rib = 1 - Math.abs(noise2(along * 0.17 + 3, e * 0.05 + 7)) * 2;
+    h += (8.5 * smooth(0, 6, e) * (1 + 0.35 * noise2(x * 0.16, z * 0.16)) + smooth(0.5, 3, e) * smooth(9, 4, e) * (rib * 1.5 + noise2(x * 0.36, z * 0.36) * 0.7)) * smooth(-4, 3, s);
+  }
   return h;
 }
 
@@ -56,7 +61,7 @@ export function build(scene, U) {
       s[1] = (1 - rk) * g;
       s[2] = rk;
     },
-    { caustic: 0.5, wetColor: 0.42 },
+    { caustic: 0.5, wetColor: 0.42, steep: true },
   );
 
   const start = { x: 0.8, z: -24, heading: -0.12 };
@@ -81,8 +86,8 @@ export function build(scene, U) {
   const land = (x, z) => x - coast(z);
   const r = rng(7);
   const vary = (l, a, b) => l.map((p) => ({ ...p, s: r.range(a, b) }));
-  const solidRocks = (list, k, geoR = 0.9) => {
-    for (const p of list) w.addCollider(p.x, p.z, p.s * geoR, p.y + p.s * 0.62 * k);
+  const solidRocks = (list, k, geoR = 0.85) => {
+    for (const p of list) w.addCollider(p.x, p.z, p.s * geoR, p.y + p.s * 0.62 * k * (p.ky ?? 1));
   };
 
   // opuncje drzewiaste i krzaczaste
@@ -113,17 +118,52 @@ export function build(scene, U) {
   w.scatter(P.grass(K, { seed: 6, n: 22, h: 0.42, c0: '#4a5a26', c1: '#a3b35a', far: 40 }), gh, { chunk: 24, far: 40 });
 
   // skały: plaża, wybrzeże, głazy lądowe, drobnica
-  const R = [P.rock(K, 1), P.rock(K, 5), P.rock(K, 9)];
-  const scRock = (list, o) => R.forEach((g, v) => w.scatter(g, list.filter((_, i) => i % 3 === v), o));
-  const shore = vary(w.place(150, { area: [-34, -56, 6, 56], min: 1.3, pad: 0.8, ok: (x, z, y, q) => Math.abs(land(x, z) + 1) < 4 && (cliffK(z) > 0.2 || noise2(z * 0.12, 5) > -0.1) && q() < 0.9 }), 0.4, 1.5).map((p) => ({ ...p, y: p.y - 0.12 * p.s }));
+  // dziesięć brył: kanciaste bloki, podłużne płyty i obłe głazy; dodatkowo różne proporcje i odcień
+  const R = [
+    [1, { planes: 10, round: 16, long: 0.78 }], [2, { planes: 16, round: 7, long: 0.92 }], [3, { planes: 9, round: 18, long: 0.6 }], [4, { planes: 20, round: 6, long: 0.85, rough: 0.16 }], [5, { planes: 12, round: 12, long: 0.7 }],
+    [6, { planes: 14, round: 8, long: 1, rough: 0.14 }], [7, { planes: 8, round: 20, long: 0.86 }], [8, { planes: 18, round: 7, long: 0.66 }], [9, { planes: 11, round: 14, long: 0.95 }], [10, { planes: 13, round: 10, long: 0.55, rough: 0.13 }],
+  ].map(([seed, o]) => P.boulder(K, seed, o));
+  const q = rng(55);
+  const TONES = [[1, 1, 1], [1.12, 1.02, 0.92], [0.82, 0.82, 0.86], [1.2, 0.96, 0.8], [0.92, 0.95, 0.9]];
+  /** flat – zachowuje wysokość (na skałach przy brzegu siedzą zwierzęta). */
+  const shape = (list, flat, sink) => {
+    for (const p of list) {
+      p.ky = flat ? 1 : q.range(0.72, 1.35);
+      p.k = [p.s * q.range(0.82, 1.12), p.s * p.ky, p.s * q.range(0.82, 1.12)];
+      p.tint = q.pick(TONES);
+      p.form = (q() * R.length) | 0;
+    }
+    return w.settle(list, sink);
+  };
+  const scRock = (list, o) => R.forEach((g, v) => w.scatter(g, list.filter((p) => p.form === v), o));
+  const shore = vary(w.place(150, { area: [-34, -56, 6, 56], min: 1.3, pad: 0.8, ok: (x, z, y, q) => Math.abs(land(x, z) + 1) < 4 && (cliffK(z) > 0.2 || noise2(z * 0.12, 5) > -0.1) && q() < 0.9 }), 0.4, 1.5);
+  shape(shore, true, 0.1);
   scRock(shore, { cast: true, chunk: 48 });
   solidRocks(shore, 1);
-  const inland = vary(w.place(95, { area: [-8, -54, 52, 54], min: 3, pad: 1.1, avoid: 0.9, ok: (x, z) => land(x, z) > 4 }), 0.35, 1.35).map((p) => ({ ...p, y: p.y - 0.1 * p.s }));
+  const inland = vary(w.place(95, { area: [-8, -54, 52, 54], min: 3, pad: 1.1, avoid: 0.9, ok: (x, z) => land(x, z) > 4 }), 0.35, 1.35);
+  shape(inland, false, 0.16);
   scRock(inland, { cast: true, chunk: 48 });
   solidRocks(inland, 1);
-  const ridge = vary(w.place(150, { area: [-22, -66, 66, 66], min: 2.4, clear: false, ok: (x, z) => Math.max(Math.abs(z) - 52, x - 52) > -1 && Math.max(Math.abs(z) - 52, x - 52) < 9 && land(x, z) > -4 }), 1.2, 3.2).map((p) => ({ ...p, y: p.y - 0.25 * p.s }));
+  let ridge = vary(w.place(150, { area: [-22, -66, 66, 66], min: 2.4, clear: false, ok: (x, z) => Math.max(Math.abs(z) - 52, x - 52) > -1 && Math.max(Math.abs(z) - 52, x - 52) < 9 && land(x, z) > -4 }), 1.2, 3.2);
+  // przewaga mniejszych głazów, kilka dużych
+  for (const p of ridge) p.s = 0.7 + ((p.s - 1.2) / 2) ** 2 * 2.3;
+  // na stromiźnie duży głaz by się nie utrzymał: zostaje u podnóża i na grani
+  ridge = ridge.filter((p) => p.s < 0.95 || w.slope(p.x, p.z) < 1);
+  shape(ridge, false, 0.26);
   scRock(ridge, { chunk: 64 });
-  solidRocks(ridge, 1.2);
+  solidRocks(ridge, 1);
+  // rumosz zsypany poniżej głazów
+  const scree = [];
+  for (const p of ridge)
+    for (let i = 0; i < 4; i++) {
+      const a = Math.atan2(p.up[0], p.up[2]) + (q() - 0.5) * 2.2;
+      const d = p.s * q.range(0.9, 2);
+      const x = p.x + Math.sin(a) * d;
+      const z = p.z + Math.cos(a) * d;
+      if (land(x, z) > 0) scree.push({ x, z, y: w.height(x, z), ry: q() * 6.28, s: q.range(0.12, 0.4) });
+    }
+  w.settle(scree, 0.12);
+  for (let v = 0; v < 2; v++) w.scatter(P.boulder(K, 21 + v, { detail: 2, far: 110 }), scree.filter((_, i) => i % 2 === v), { chunk: 40, far: 110 });
   const peb = vary(w.place(900, { area: [-24, -56, 50, 56], pad: -0.7, ok: (x, z, y) => y > -0.4 && y < 14 && land(x, z) > -3 }), 0.04, 0.17);
   w.scatter(P.rock(K, 13, { detail: 1, far: 30 }), peb, { chunk: 24, far: 30, receive: false });
 

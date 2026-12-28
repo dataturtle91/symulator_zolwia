@@ -1,6 +1,6 @@
 // Rośliny, drzewa, skały i kłody. Każda funkcja zwraca listę części { geo, mat } do instancjonowania.
 import * as THREE from 'three';
-import { loft, ball, rod, merge, paint, lin, mixc, mulc, xf, blade, card, setSway, rockGeo } from '../core/geo.js';
+import { loft, ball, rod, merge, paint, lin, mixc, mulc, xf, blade, card, setSway, rockGeo, boulderGeo } from '../core/geo.js';
 import { foliageMaterial, leafTexture, propMaterial } from '../core/materials.js';
 import * as T from '../core/textures.js';
 import { rng, noise3, smooth, noise2 } from '../core/noise.js';
@@ -38,7 +38,7 @@ export class PlantKit {
   }
 
   rock(mossy = 0, far = 400) {
-    return this.get(`rock-${mossy}-${far}`, () => propMaterial(this.U, { map: this.get('tb-rock', () => T.toTexture(T.rockCanvas())), mossy, far }));
+    return this.get(`rock-${mossy}-${far}`, () => propMaterial(this.U, { map: this.get('tb-rock', () => T.toTexture(T.rockCanvas())), mossy, far, solid: !mossy }));
   }
 }
 
@@ -257,6 +257,11 @@ export function grass(K, { seed = 1, n = 16, h = 0.45, w = 0.03, c0 = '#6d5a30',
 
 export function rock(K, seed, { detail = 3, squash = 0.72, rough = 0.42, mossy = 0, color, far = 400 } = {}) {
   return [{ geo: rockGeo({ seed, detail, squash, rough, color }), mat: K.rock(mossy, far) }];
+}
+
+/** Głaz wulkaniczny; każdy seed to inna bryła. */
+export function boulder(K, seed, { far = 400, ...o } = {}) {
+  return [{ geo: boulderGeo({ seed, ...o }), mat: K.rock(0, far) }];
 }
 
 // ------------------------------------------------------------------ Polska i moczary – brzeg i woda

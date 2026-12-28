@@ -1,7 +1,7 @@
 // Narzędzia do budowy geometrii: bryły z przekrojów (loft), malowanie wierzchołków, scalanie.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { noise3 } from './noise.js';
+import { noise3, rng } from './noise.js';
 
 const _c = new THREE.Color();
 const colorCache = new Map();
@@ -291,6 +291,58 @@ export function rockGeo({ seed = 1, detail = 3, squash = 0.7, rough = 0.42, colo
     return mixc(mixc(bot, top, 0.35 + ny * 0.5 + n * 0.3), rust, n > 0.24 ? (n - 0.24) * 1.4 : 0);
   });
   return g;
+}
+
+/**
+ * Głaz: bryła ścięta losowymi płaszczyznami, o zaokrąglonych krawędziach i szorstkiej powierzchni.
+ * Mieści się w promieniu 1, wierzch na środku jest na wysokości 0.62, spód głęboko pod środkiem (do wkopania).
+ */
+export function boulderGeo({ seed = 1, detail = 4, planes = 13, round = 9, long = 0.8, rough = 0.1, color }) {
+  const r = rng(seed * 7919);
+  const cuts = [];
+  for (let i = 0; i < planes; i++) {
+    const y = 1 - (2 * (i + r())) / planes;
+    const a = i * 2.39996 + r() * 1.1;
+    const q = Math.sqrt(Math.max(0, 1 - y * y));
+    cuts.push([Math.cos(a) * q, y, Math.sin(a) * q, r.range(0.66, 1)]);
+  }
+  let g = new THREE.IcosahedronGeometry(1, detail);
+  g.deleteAttribute('uv');
+  g.deleteAttribute('normal');
+  g = mergeVertices(g, 1e-4);
+  const p = g.attributes.position;
+  let top = 0;
+  let bot = 0;
+  let rad = 0;
+  for (let i = 0; i < p.count; i++) {
+    const d = [p.getX(i), p.getY(i), p.getZ(i)];
+    let s = 0;
+    for (const c of cuts) s += Math.pow(Math.max(0, (d[0] * c[0] + d[1] * c[1] + d[2] * c[2]) / c[3]), round);
+    const n = noise3(d[0] * 2.3 + seed, d[1] * 2.3, d[2] * 2.3) + 0.5 * noise3(d[0] * 5.5, d[1] * 5.5 + seed, d[2] * 5.5) + 0.22 * noise3(d[0] * 12, d[1] * 12, d[2] * 12 + seed);
+    const k = Math.pow(s, -1 / round) * (1 + n * rough);
+    p.setXYZ(i, d[0] * k, d[1] * k, d[2] * k * long);
+    if (d[1] > 0.96) top = Math.max(top, d[1] * k);
+    bot = Math.min(bot, d[1] * k);
+    rad = Math.max(rad, Math.hypot(d[0] * k, d[2] * k * long));
+  }
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    p.setXYZ(i, p.getX(i) / rad, y > 0 ? (y / top) * 0.62 : (y / -bot) * 0.6, p.getZ(i) / rad);
+    uv[i * 2] = p.getX(i);
+    uv[i * 2 + 1] = p.getZ(i);
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  const cT = lin(color?.top ?? '#8a837e');
+  const cB = lin(color?.bot ?? '#544d49');
+  const rust = lin(color?.rust ?? '#8d6349');
+  const soil = lin(color?.soil ?? '#6b5140');
+  return paint(g, (x, y, z, nx, ny) => {
+    const n = noise3(x * 2 + seed, y * 2, z * 2);
+    const c = mixc(mixc(cB, cT, 0.35 + ny * 0.45 + n * 0.4), rust, n > 0.2 ? (n - 0.2) * 1.5 : 0);
+    return mixc(c, soil, 0.75 * Math.min(1, Math.max(0, (0.12 + n * 0.15 - y) / 0.3))); // przyprószony ziemią przy gruncie
+  });
 }
 
 /** Zwalnia geometrie, materiały i tekstury całego poddrzewa. */

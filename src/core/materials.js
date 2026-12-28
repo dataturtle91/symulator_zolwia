@@ -27,6 +27,31 @@ vec3 bumpNormal(vec3 vp, vec3 n, vec2 dH) {
 }
 `;
 
+/**
+ * Faktura rzutowana z trzech stron i mieszana według normalnej. Rzuty o znikomej wadze są pomijane
+ * (na płaskim zostaje jeden odczyt), dlatego pochodne dx, dy liczy się wcześniej, poza warunkami.
+ */
+const solidPars = /* glsl */ `
+vec3 solidWeights(vec3 n) { vec3 w = max(pow(abs(normalize(n)), vec3(5.)) - .02, 0.); return w / (w.x + w.y + w.z); }
+vec3 solidTex(sampler2D t, vec3 p, vec3 w, vec3 dx, vec3 dy) {
+  vec3 c = vec3(0.);
+  if (w.x > 0.) c += textureGrad(t, p.zy, dx.zy, dy.zy).rgb * w.x;
+  if (w.y > 0.) c += textureGrad(t, p.xz, dx.xz, dy.xz).rgb * w.y;
+  if (w.z > 0.) c += textureGrad(t, p.xy, dx.xy, dy.xy).rgb * w.z;
+  return c;
+}
+`;
+
+/** Faktura zbocza: na stromiźnie (cl) drobne spękania ustępują dużym, poziomo rozciągniętym blokom lawy. */
+const steepPars = /* glsl */ `
+vec3 steepTex(sampler2D t, vec3 p, vec3 w, float cl, vec3 dx, vec3 dy) {
+  const vec3 k = vec3(.05, .105, .05);
+  vec3 c = solidTex(t, p * .23, w, dx * .23, dy * .23);
+  if (cl > 0.) c = mix(c, solidTex(t, p * k + .2, w, dx * k, dy * k), cl * .72);
+  return c;
+}
+`;
+
 /** Słońce prześwitujące przez liście oglądane pod światło (directLight zawiera już cień). */
 const translucency = /* glsl */ `
 #include <lights_fragment_end>
@@ -123,15 +148,18 @@ export function solidMaterial({ map, gloss = 0, side = THREE.FrontSide, color = 
   return new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, side, color });
 }
 
-/** Kora i kamienie – Lambert z teksturą i znikaniem w oddali (jak roślinność), bez kołysania. */
-export function propMaterial(U, { map, far = 400, color = 0xffffff, mossy = 0, scale = 1 }) {
+/**
+ * Kora i kamienie – Lambert z teksturą i znikaniem w oddali (jak roślinność), bez kołysania.
+ * solid: tekstura rzutowana z trzech stron zamiast po UV, więc nie rozciąga się na bokach kamieni.
+ */
+export function propMaterial(U, { map, far = 400, color = 0xffffff, mossy = 0, solid = false }) {
   const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, color });
   const own = { uFar: { value: far }, uMoss: { value: mossy } };
   m.userData.uniforms = own;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own, { uVeg: U.uVeg, uFocus: U.uFocus, uWater: U.uWater });
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uFar, uVeg; uniform vec3 uFocus; varying vec3 vWP; varying float vUp;')
+      .replace('#include <common>', '#include <common>\nuniform float uFar, uVeg; uniform vec3 uFocus; varying vec3 vWP; varying float vUp; varying vec3 vOP, vON;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -144,10 +172,24 @@ export function propMaterial(U, { map, far = 400, color = 0xffffff, mossy = 0, s
           transformed *= 1.0 - smoothstep(uFar * uVeg * .85, uFar * uVeg, fd);
           vWP = (im * vec4(transformed, 1.)).xyz;
           vUp = normalize(mat3(im) * objectNormal).y;
+          // przestrzeń kamienia w metrach; przesunięcie sprawia, że sąsiednie kamienie mają inny wycinek faktury
+          vOP = position * vec3(length(im[0].xyz), length(im[1].xyz), length(im[2].xyz)) + fract(im[3].xzx * .37) * 7.;
+          vON = objectNormal;
         }`,
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uMoss, uWater; varying vec3 vWP; varying float vUp;' + bumpPars)
+      .replace('#include <common>', '#include <common>\nuniform float uMoss, uWater; varying vec3 vWP; varying float vUp; varying vec3 vOP, vON;' + bumpPars + solidPars)
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef SOLID_MAP
+          vec3 sw = solidWeights(vON);
+          vec3 qx = dFdx(vOP), qy = dFdy(vOP);
+          vec3 rk1 = solidTex(map, vOP * .55, sw, qx * .55, qy * .55);
+          diffuseColor.rgb *= rk1 * (.55 + .75 * solidTex(map, vOP * .13 + .4, sw, qx * .13, qy * .13));
+        #else
+          #include <map_fragment>
+        #endif`,
+      )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
@@ -156,8 +198,16 @@ export function propMaterial(U, { map, far = 400, color = 0xffffff, mossy = 0, s
           float bk = .05 * (1. - smoothstep(10., 26., length(vViewPosition)));
           { // bez warunku: pochodne na jego granicy byłyby nieokreślone (NaN)
             vec3 w3 = vec3(.333);
-            float h0 = dot(texture2D(map, vMapUv).rgb, w3);
-            vec2 dH = vec2(dot(texture2D(map, vMapUv + dFdx(vMapUv)).rgb, w3), dot(texture2D(map, vMapUv + dFdy(vMapUv)).rgb, w3)) - h0;
+            #ifdef SOLID_MAP
+              vec2 dH = vec2(0.);
+              if (bk > 0.) {
+                vec3 q = vOP * .55, gx = qx * .55, gy = qy * .55;
+                dH = (vec2(dot(solidTex(map, q + gx, sw, gx, gy), w3), dot(solidTex(map, q + gy, sw, gx, gy), w3)) - dot(rk1, w3)) * 1.6;
+              }
+            #else
+              float h0 = dot(texture2D(map, vMapUv).rgb, w3);
+              vec2 dH = vec2(dot(texture2D(map, vMapUv + dFdx(vMapUv)).rgb, w3), dot(texture2D(map, vMapUv + dFdy(vMapUv)).rgb, w3)) - h0;
+            #endif
             normal = bumpNormal(-vViewPosition, normal, dH * bk);
           }
         }
@@ -175,13 +225,13 @@ export function propMaterial(U, { map, far = 400, color = 0xffffff, mossy = 0, s
         }`,
       );
   };
+  if (solid) m.defines = { SOLID_MAP: '' };
   m.customProgramCacheKey = () => 'prop';
-  void scale;
   return m;
 }
 
 /** Teren: kolor wierzchołków × faktura wg wag splat, wilgotny brzeg, kaustyka pod wodą. */
-export function terrainMaterial(U, { water = -999, caustic = 0.6, wetColor = 0.55, dapple = 0 }) {
+export function terrainMaterial(U, { water = -999, caustic = 0.6, wetColor = 0.55, dapple = 0, steep = false }) {
   const detail = T.toTexture(T.detailCanvas(), { srgb: false, aniso: 4 });
   const caus = T.toTexture(T.causticCanvas(), { srgb: false, aniso: 1 });
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -191,22 +241,35 @@ export function terrainMaterial(U, { water = -999, caustic = 0.6, wetColor = 0.5
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own, { uTime: U.uTime, uWater: U.uWater, uSunI: U.uSunI, uFocus: U.uFocus });
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 splat; varying vec3 vSplat; varying vec3 vWP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = splat; vWP = (modelMatrix * vec4(position, 1.)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 splat; varying vec3 vSplat; varying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = splat; vWP = (modelMatrix * vec4(position, 1.)).xyz; vWN = normal;');
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D uDetail, uCaus; uniform float uTime, uWater, uCausK, uWetK, uSunI, uDapple; uniform vec3 uFocus; varying vec3 vSplat; varying vec3 vWP;' + bumpPars,
+        '#include <common>\nuniform sampler2D uDetail, uCaus; uniform float uTime, uWater, uCausK, uWetK, uSunI, uDapple; uniform vec3 uFocus; varying vec3 vSplat; varying vec3 vWP; varying vec3 vWN;' + bumpPars + solidPars + steepPars,
       )
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         vec2 tp = vWP.xz + vWP.y * vec2(.71, .53);
-        vec3 d1 = texture2D(uDetail, tp * .23).rgb;
-        vec3 d2 = texture2D(uDetail, tp * .061 + .37).rgb;
+        #ifdef STEEP // strome zbocza: rzut z trzech stron zamiast smug
+          vec3 sw = solidWeights(vWN);
+          float cl = 1. - smoothstep(.62, .88, normalize(vWN).y);
+          vec3 qx = dFdx(vWP), qy = dFdy(vWP);
+          vec3 d1 = steepTex(uDetail, vWP, sw, cl, qx, qy);
+          vec3 d2 = solidTex(uDetail, vWP * .061 + .37, sw, qx * .061, qy * .061);
+        #else
+          vec3 d1 = texture2D(uDetail, tp * .23).rgb;
+          vec3 d2 = texture2D(uDetail, tp * .061 + .37).rgb;
+        #endif
         float lum = dot(d1 * .66 + d2 * .34, vSplat);
         lum = lum * 2.1;
         diffuseColor.rgb *= mix(lum, lum * lum, .55);
+        #ifdef STEEP // warstwy kolejnych wylewów lawy
+          float ly = vWP.y + d2.r * 1.6 + sin(vWP.x * .13 + vWP.z * .17) * .7;
+          float band = sin(ly * 2.1) * .6 + sin(ly * 4.7 + 1.3) * .4;
+          diffuseColor.rgb *= mix(vec3(1.), vec3(1.12, 1.03, .95) + band * vec3(.3, .25, .21), cl);
+        #endif
         float wet = 1. - smoothstep(uWater + .02, uWater + .34, vWP.y + (d2.r - .5) * .3);
         diffuseColor.rgb *= 1. - wet * uWetK;
         // plamy cienia koron tam, gdzie nie sięga już mapa cieni
@@ -226,9 +289,15 @@ export function terrainMaterial(U, { water = -999, caustic = 0.6, wetColor = 0.5
         {
           float bk = .085 * (1. - smoothstep(9., 24., length(vViewPosition))) * (1. - wet * .5);
           {
-            vec2 b0 = tp * .23;
             float h0 = dot(d1, vSplat);
-            vec2 dH = vec2(dot(texture2D(uDetail, b0 + dFdx(b0)).rgb, vSplat), dot(texture2D(uDetail, b0 + dFdy(b0)).rgb, vSplat)) - h0;
+            #ifdef STEEP
+              bk = max(bk, .16 * cl * (1. - smoothstep(30., 70., length(vViewPosition)))) * (1. + vSplat.b);
+              vec2 dH = vec2(0.);
+              if (bk > 0.) dH = vec2(dot(steepTex(uDetail, vWP + qx, sw, cl, qx, qy), vSplat), dot(steepTex(uDetail, vWP + qy, sw, cl, qx, qy), vSplat)) - h0;
+            #else
+              vec2 b0 = tp * .23;
+              vec2 dH = vec2(dot(texture2D(uDetail, b0 + dFdx(b0)).rgb, vSplat), dot(texture2D(uDetail, b0 + dFdy(b0)).rgb, vSplat)) - h0;
+            #endif
             normal = bumpNormal(-vViewPosition, normal, dH * bk);
           }
         }`,
@@ -244,6 +313,7 @@ export function terrainMaterial(U, { water = -999, caustic = 0.6, wetColor = 0.5
         #endif`,
       );
   };
+  if (steep) m.defines = { STEEP: '' };
   m.customProgramCacheKey = () => 'terrain';
   return m;
 }

@@ -273,6 +273,33 @@ export class World {
     return out;
   }
 
+  /**
+   * Osadza kamienie w gruncie: pochyla je wraz ze zboczem i wkopuje tak, by żadna krawędź nie wisiała.
+   * p.s – promień, p.k – opcjonalna skala [x,y,z].
+   */
+  settle(list, sink = 0.2) {
+    for (const p of list) {
+      const R = p.s * 0.75;
+      const gx = (this.height(p.x + R, p.z) - this.height(p.x - R, p.z)) / (2 * R);
+      const gz = (this.height(p.x, p.z + R) - this.height(p.x, p.z - R)) / (2 * R);
+      const l = Math.hypot(gx, 1, gz);
+      const up = (p.up = [-gx / l, 1 / l, -gz / l]);
+      // największe zagłębienie terenu pod płaszczyzną podstawy
+      let gap = 0;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const dx = Math.cos(a) * R;
+        const dz = Math.sin(a) * R;
+        gap = Math.max(gap, p.y + gx * dx + gz * dz - this.height(p.x + dx, p.z + dz));
+      }
+      const d = sink * p.s + Math.min(gap, p.s * 0.45);
+      p.x -= up[0] * d;
+      p.y -= up[1] * d;
+      p.z -= up[2] * d;
+    }
+    return list;
+  }
+
   /** Instancje podzielone na kafle (odrzucanie poza kadrem i w oddali). */
   scatter(parts, list, { chunk = 32, far = 400, cast = false, receive = true, reflect = false, castFar = 24, tint = 0.12 } = {}) {
     if (!list.length) return;
@@ -284,6 +311,8 @@ export class World {
     }
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
+    const tilt = new THREE.Quaternion();
+    const Y = new THREE.Vector3(0, 1, 0);
     const e = new THREE.Euler();
     const v = new THREE.Vector3();
     const s = new THREE.Vector3();
@@ -293,7 +322,8 @@ export class World {
         const im = new THREE.InstancedMesh(part.geo, part.mat, arr.length);
         arr.forEach((p, i) => {
           q.setFromEuler(e.set(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0, 'YXZ'));
-          const k = p.s ?? 1;
+          if (p.up) q.premultiply(tilt.setFromUnitVectors(Y, v.set(...p.up)));
+          const k = p.k ?? p.s ?? 1;
           m.compose(v.set(p.x, p.y, p.z), q, Array.isArray(k) ? s.set(...k) : s.set(k, k, k));
           im.setMatrixAt(i, m);
           const t = 1 + (this.rand() - 0.5) * 2 * tint;
