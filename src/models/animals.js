@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { loft, ball, rod, merge, paint, lin, mixc, mulc, xf } from '../core/geo.js';
 import { solidMaterial } from '../core/materials.js';
-import { noise3, smooth, clamp, rng } from '../core/noise.js';
+import { noise3, smooth, clamp, damp, rng } from '../core/noise.js';
 
 const TAU = Math.PI * 2;
 const C = lin;
@@ -212,7 +212,7 @@ export function frigate(kit) {
   return { root, update: (t) => flap(0.24 + Math.sin(t * 1.7) * 0.12) };
 }
 
-/** Niewielka zięba Darwina – kształt ptaka siedzącego, skrzydła machają w locie. */
+/** Niewielka zięba Darwina – na ziemi skrzydła złożone przy ciele, w locie rozpostarte z lotkami. */
 export function finch(kit) {
   const root = new THREE.Group();
   const col = (x, y, z) => mixc(C('#2e2620'), C('#7a6a55'), 0.35 + nz(x, y, z, 26) * 0.6 + (y < 0.1 ? 0.25 : 0));
@@ -233,18 +233,34 @@ export function finch(kit) {
       ),
       ...eye(0.036, 0.19, 0.1, 0.009),
       ...eye(-0.036, 0.19, 0.1, 0.009),
-      ...[-1, 1].map((s) => rod([s * 0.02, 0.06, 0], [s * 0.022, 0, 0.01], 0.006, 0.005, { color: () => C('#1d1814') })),
     ]),
     kit.mat,
   );
+  const legs = part(root, merge([-1, 1].map((s) => rod([s * 0.02, 0, 0], [s * 0.022, -0.06, 0.01], 0.006, 0.005, { color: () => C('#1d1814') }))), kit.mat, [0, 0.06, 0]);
+  const air = new THREE.Group();
+  air.position.set(0, 0.135, 0.045);
+  root.add(air);
+  const beat = attachWings(kit, air, { span: 0.27, chord: 0.12, fingers: 2, top: '#3d3228', under: '#8f7e68', coverts: '#5d4e3e' }, [0.03, 0, 0]);
+  let open = 0;
+  let power = 1;
+  let ph = 0;
   const wings = [-1, 1].map((s) => {
     const g = part(root, paint(ball([0.016, 0.034, 0.09], 8, { p: [0, -0.01, -0.05] }), '#40362c'), kit.mat, [s * 0.052, 0.13, 0.02]);
     return [g, s];
   });
   return {
     root,
-    update(t, fly) {
-      for (const [g, s] of wings) g.rotation.z = fly ? s * (1.2 + Math.sin(t * 38) * 0.9) : 0;
+    /** flap: 1 – uderza skrzydłami, 0 – ślizg ze skrzydłami przy ciele. */
+    update(t, fly, dt = 0.016, flap = 1) {
+      open = damp(open, fly ? 1 : 0, 16, dt);
+      power = damp(power, flap, 16, dt);
+      ph += dt * 46;
+      const spread = open * (0.35 + 0.65 * power);
+      air.visible = spread > 0.08;
+      air.scale.setScalar(Math.max(0.01, spread));
+      beat(0.12 + Math.sin(ph) * 0.85 * power, (1 - power) * 1.2 + Math.max(0, Math.cos(ph)) * 0.35 * power);
+      for (const [g] of wings) g.visible = spread < 0.6;
+      legs.rotation.x = open * 1.35;
       root.children[0].rotation.x = fly ? 0.15 : Math.max(0, Math.sin(t * 2.1) - 0.8) * 2.2;
     },
   };

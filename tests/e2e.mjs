@@ -89,7 +89,7 @@ async function shy(g, id, kinds) {
     s.pred.list.forEach(q=>{q.state='retreat';q.cool=1e9});s.pred.active=null;s.alarm=null;s.clock.t=20;
     const pl0=[p.pos.x,p.pos.y,p.pos.z,p.heading];
     for(const it of f.items){ if(it.def.id!==kind) continue;
-      const keep=[it.x,it.y,it.z,it.ry]; Object.assign(it,{x:it.hx,y:it.hy,z:it.hz,alive:true,k:1,fear:0,flee:null,stamina:1,wary:0});
+      const keep=[it.x,it.y,it.z,it.ry]; Object.assign(it,{x:it.hx,y:it.hy,z:it.hz,alive:true,k:1,fear:0,flee:null,stamina:1,wary:0,sp:0,w:0});
       const spot=[0,.8,1.6,2.4,3.2,4,4.8,5.6].find(q=>[1,2].every(r=>{const x=it.x+Math.sin(q)*r,z=it.z+Math.cos(q)*r;const h=w.height(x,z);return kind==='zaba'?h>-.3&&h<.5:h<-.7}));
       if(spot===undefined) continue;
       const T=f.threat; const mx=it.x-Math.sin(spot)*o.d, mz=it.z-Math.cos(spot)*o.d;
@@ -116,6 +116,28 @@ async function shy(g, id, kinds) {
   ok(clean?.fled !== null && silt && silt.fled === null, `${id}: ${k} – muł na skorupie maskuje żółwia`, { clean, silt });
   const hid = await trial(k, { d: 0.9, v: 0, hide: true, t: 1 });
   ok(hid && hid.froze === null, `${id}: ${k} – zakopany żółw nie płoszy`, hid);
+}
+
+/** Żółw goni każdą rybkę przez 12 s: ruch ma być ciągły (bez skoków prędkości, kursu i położenia). */
+async function smoothFish(g, id, kinds) {
+  for (const k of kinds) {
+    const m = await g.ev(`(s,a,kind)=>{const p=s.player,f=s.food,w=s.world,D=1/60; const old=[p.pos.x,p.pos.y,p.pos.z];
+      const o={n:0,step:0,dv:0,turn:0,flips:0,fled:0,dry:0,caught:0};
+      for(const it of f.items){ if(it.def.id!==kind||!it.alive) continue; o.n++;
+        Object.assign(it,{x:it.hx,y:it.hy,z:it.hz,k:1,fear:0,flee:null,stamina:1,wary:0,sp:0,w:0});
+        let mx=it.x-Math.sin(it.a+1)*3, mz=it.z-Math.cos(it.a+1)*3, v0=null, a0=it.a, w0=0, was=false, got=false;
+        p.mouth=(v)=>v.set(mx,it.y,mz); p.speed=s.S.speed.water;
+        for(let i=0;i<720;i++){ const d=Math.hypot(it.x-mx,it.z-mz)||1, q=Math.min(d,1.6*D); mx+=(it.x-mx)/d*q; mz+=(it.z-mz)/d*q; if(d<.6) got=true;
+          p.pos.set(mx,it.y,mz); const x=it.x,y=it.y,z=it.z; f.update(D,p);
+          const v=Math.hypot(it.x-x,it.z-z)/D, da=Math.atan2(Math.sin(it.ry-a0),Math.cos(it.ry-a0))/D; a0=it.ry;
+          o.step=Math.max(o.step,Math.hypot(it.x-x,it.y-y,it.z-z)); if(v0!==null) o.dv=Math.max(o.dv,v-v0); v0=v;
+          o.turn=Math.max(o.turn,Math.abs(da)); if(Math.abs(da)>2&&Math.abs(w0)>2&&da*w0<0) o.flips++; w0=da;
+          if(it.flee&&!was) o.fled++; was=!!it.flee; if(w.height(it.x,it.z)>it.y&&!o.dry++) o.at={i:it.i,frame:i,hx:w.height(it.hx,it.hz),h:w.height(it.x,it.z),y:it.y,hy:it.hy}; }
+        if(got) o.caught++; }
+      delete p.mouth; p.speed=0; p.pos.set(...old); for(const it of f.items){it.x=it.hx;it.y=it.hy;it.z=it.hz;it.fear=0;it.flee=null;it.stamina=1;it.wary=0;}
+      return o; }`, k);
+    ok(m.n > 0 && m.fled > 0 && m.step < 0.12 && m.dv < 0.9 && m.turn < 8.5 && m.flips === 0 && m.dry === 0 && m.caught > 0, `${id}: ${k} – ucieka płynnie i daje się dogonić`, m);
+  }
 }
 
 // --------------------------------------------------------------- wspólne dla gatunków
@@ -366,6 +388,18 @@ async function species(id) {
 }
 
 async function tortoise(g) {
+  // zięby: długi lot łukiem nad przeszkodami, a nie skoki
+  const fly = await g.page.evaluate(() => { const s = __zolw.app.session; const D = 1 / 60; const w = s.world;
+    const o = { birds: 0, flights: 0, minL: 99, minH: 99, step: 0, turn: 0, low: 0, hit: 0, back: 0 };
+    for (const b of s.fauna.list.filter((q) => q.type === 'zieba')) { o.birds++; b.fly = null; let c = null; const p = b.root.position;
+      for (let i = 0; i < 60 * 90; i++) { const x = p.x, y = p.y, z = p.z, a = b.a; b.t += D; s.fauna._zieba(b, D, s.player);
+        if (b.fly && !c) c = { h: 0, L: b.fly.L };
+        if (c) { c.h = Math.max(c.h, p.y - w.height(p.x, p.z)); o.step = Math.max(o.step, Math.hypot(p.x - x, p.y - y, p.z - z)); o.turn = Math.max(o.turn, Math.abs(b.a - a) / D);
+          if (p.y < w.height(p.x, p.z) - 0.15) o.low++;
+          if (b.fly && b.fly.u > 0.2 && b.fly.u < 0.8) { if (w.near(p.x, p.z).some((q) => p.y < q.top && Math.hypot(q.x - p.x, q.z - p.z) < q.r)) o.hit++; if ((p.x - x) * Math.sin(b.a) + (p.z - z) * Math.cos(b.a) < 0) o.back++; } }
+        if (!b.fly && c) { o.flights++; o.minL = Math.min(o.minL, c.L); o.minH = Math.min(o.minH, c.h); c = null; } } }
+    return o; });
+  ok(fly.birds === 4 && fly.flights >= 12 && fly.minL >= 6 && fly.minH > 1.3 && fly.step < 0.2 && fly.turn < 9.5 && fly.low === 0 && fly.hit === 0 && fly.back === 0, 'galapagos: zięby latają płynnym łukiem i omijają przeszkody', fly);
   await g.toFood();
   await g.frames(3);
   const a = (await g.state()).score;
@@ -381,6 +415,7 @@ async function tortoise(g) {
 async function emys(g) {
   const { page } = g;
   await shy(g, 'polska', ['ukleja', 'kijanka']);
+  await smoothFish(g, 'polska', ['ukleja', 'kijanka']);
   await g.ev('(s)=>{s.clock.t=20;s.pred.gap=1e9}');
   await g.frames(2);
   let s = await g.state();
@@ -439,6 +474,7 @@ async function emys(g) {
 async function snapper(g) {
   const { page } = g;
   await shy(g, 'ameryka', ['okon', 'sum', 'rak', 'zaba']);
+  await smoothFish(g, 'ameryka', ['okon', 'sum']);
   await g.ev('(s)=>{s.clock.t=20;s.pred.gap=1e9}');
   await g.toFood('it.def.prey && it.def.shy');
   await g.frames(4);

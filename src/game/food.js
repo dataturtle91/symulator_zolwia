@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { rng, clamp, damp, smooth } from '../core/noise.js';
-import { updateShy } from './shy.js';
+import { updateShy, updateSwim } from './shy.js';
 
 export class FoodSystem {
   constructor(world, defs, species) {
@@ -76,6 +76,8 @@ export class FoodSystem {
           it.flee = null;
           it.stamina = 1;
           it.wary = 0;
+          it.sp = 0;
+          it.w = 0;
         }
         continue;
       }
@@ -83,12 +85,18 @@ export class FoodSystem {
       if (grow) it.k = Math.min(1, it.k + dt * 1.4);
       const mv = it.def.move;
       const near = (it.x - p.x) ** 2 + (it.z - p.z) ** 2 < 900;
+      if (mv && !mv.bottom && near) {
+        updateSwim(it, it.def.shy && it.k >= 0.6 ? T : null, dt, this.w, this.onFlee);
+        if (it.fear > (this.alerted?.fear ?? 0)) this.alerted = it;
+        this.#write(it, it.wob);
+        continue;
+      }
       if (it.def.shy && near && it.k >= 0.6) {
         if (!mv) it.t += dt;
         if (updateShy(it, T, dt, this.w, this.onFlee)) {
           if (mv) it.t += dt;
           if (it.fear > (this.alerted?.fear ?? 0)) this.alerted = it;
-          this.#write(it, it.flee && mv?.fish ? Math.sin(it.t * 34) * 0.22 : 0);
+          this.#write(it, 0);
           continue;
         }
       }
@@ -102,7 +110,7 @@ export class FoodSystem {
           const want = Math.atan2(dx, dz);
           it.a += Math.atan2(Math.sin(want - it.a), Math.cos(want - it.a)) * dt * 2.2;
         }
-        const go = mv.fish ? 0.6 + 0.4 * Math.sin(it.t * 0.9 + it.i) : Math.max(0, Math.sin(it.t * 0.6 + it.i * 2));
+        const go = Math.max(0, Math.sin(it.t * 0.6 + it.i * 2));
         const v = mv.v * go;
         const nx = it.x + Math.sin(it.a) * v * dt;
         const nz = it.z + Math.cos(it.a) * v * dt;
@@ -111,11 +119,9 @@ export class FoodSystem {
           it.x = nx;
           it.z = nz;
         } else it.a += dt * 3;
-        const hh = this.w.height(it.x, it.z);
-        let ty = mv.bottom ? hh : mv.low ? clamp(hh + 0.38 + 0.14 * Math.sin(it.t * 0.4 + it.i), -9, mv.depth[1]) : clamp(it.hy + 0.25 * Math.sin(it.t * 0.35), hh + 0.18, mv.depth[1]);
-        it.y = damp(it.y, ty, 3, dt);
+        it.y = damp(it.y, this.w.height(it.x, it.z), 3, dt);
         it.ry = it.a;
-        this.#write(it, mv.fish ? Math.sin(it.t * (6 + 6 * go)) * 0.16 : 0);
+        this.#write(it, 0);
       } else if (grow) this.#write(it, 0);
     }
   }

@@ -24,6 +24,7 @@ export const CONFIG = {
     tire: 0.62, // każda kolejna ucieczka jest o tyle krótsza…
     spent: 0.2, // poniżej tej siły zwierzę jest wyczerpane i nie ucieka
     rest: 14, // …a pełne siły wracają po tylu sekundach
+    swim: { cruise: 0.9, turn: 1.6, alertTurn: 1.2, evadeTurn: 3.2, burstTurn: 8 }, // ryby: m/s odpływania po zrywie i największe skręty (rad/s)
     bonus: 5, // dodatkowe punkty za płochliwą zdobycz
     kinds: {
       ukleja: { front: 2.7, back: 0.65, v: 6.8, dist: 3.9, bonus: true },

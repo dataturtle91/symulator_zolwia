@@ -1,7 +1,7 @@
 // Fauna neutralna: porusza się lub odpoczywa w swoich miejscach. Nie ma wpływu na punkty ani alarm.
 import * as THREE from 'three';
 import { REFLECT_LAYER } from '../core/water.js';
-import { rng, clamp, damp, angleDelta } from '../core/noise.js';
+import { rng, clamp, damp, smooth, angleDelta } from '../core/noise.js';
 
 const M = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
@@ -125,31 +125,91 @@ export class Fauna {
     o.model.update(o.t);
   }
 
+  /** Trasa lotu zięby: łuk (krzywa Béziera) nad przeszkodami z miejsca p do nowego lądowiska albo null. */
+  #route(o, p, player, scared) {
+    const w = this.w;
+    const r = this.r;
+    const away = Math.atan2(p.x - player.pos.x, p.z - player.pos.z);
+    for (let i = 0; i < 20; i++) {
+      const a = r() * 6.28;
+      const d = Math.sqrt(r()) * 11;
+      const x = o.hx + Math.sin(a) * d;
+      const z = o.hz + Math.cos(a) * d;
+      const L = Math.hypot(x - p.x, z - p.z);
+      const dir = Math.atan2(x - p.x, z - p.z);
+      if (L < 6 || w.height(x, z) < 0.3 || Math.hypot(player.pos.x - x, player.pos.z - z) < 5) continue;
+      if (scared && i < 14 && Math.abs(angleDelta(away, dir)) > 1.3) continue;
+      if (w.near(x, z).some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.3)) continue;
+      const bend = r.range(-0.6, 0.6);
+      const f = { u: 0, L, H: 1.4 + 0.1 * L + i * 0.08, x0: p.x, y0: p.y, z0: p.z, x3: x, y3: w.height(x, z), z3: z };
+      f.x1 = p.x + Math.sin(dir + bend) * L * 0.35;
+      f.z1 = p.z + Math.cos(dir + bend) * L * 0.35;
+      f.x2 = x - Math.sin(dir - bend) * L * 0.35;
+      f.z2 = z - Math.cos(dir - bend) * L * 0.35;
+      let ok = true;
+      for (let u = 0.04; u < 0.98 && ok; u += 0.04) {
+        const q = this.#onRoute(f, u);
+        const m = u > 0.15 && u < 0.85 ? 0.4 : 0.05;
+        ok = q.y > w.height(q.x, q.z) + (m > 0.1 ? 0.4 : -0.05) && !w.near(q.x, q.z).some((c) => q.y < c.top + m && Math.hypot(c.x - q.x, c.z - q.z) < c.r + m && Math.hypot(c.x - p.x, c.z - p.z) > c.r);
+      }
+      if (ok) return f;
+    }
+    return null;
+  }
+
+  /** Punkt trasy, pochodna pozioma (dx, dz) i udział wysokości przelotowej env. */
+  #onRoute(f, u) {
+    const v = 1 - u;
+    const b = (k) => v * v * v * f[k + 0] + 3 * v * v * u * f[k + 1] + 3 * v * u * u * f[k + 2] + u * u * u * f[k + 3];
+    const g = (k) => 3 * (v * v * (f[k + 1] - f[k + 0]) + 2 * v * u * (f[k + 2] - f[k + 1]) + u * u * (f[k + 3] - f[k + 2]));
+    const env = smooth(0, 0.36, u) * (1 - smooth(0.55, 1, u));
+    return { x: b('x'), z: b('z'), y: f.y0 + (f.y3 - f.y0) * u + f.H * env, dx: g('x'), dz: g('z'), env };
+  }
+
   _zieba(o, dt, player) {
     const p = o.root.position;
-    o.wait = (o.wait ?? 2) - dt;
-    const scared = player && Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < 1.7;
-    if (!o.fly && (o.wait < 0 || scared)) {
-      for (let i = 0; i < 8; i++) {
-        const a = this.r() * 6.28;
-        const d = 2 + this.r() * 5;
-        const x = o.hx + Math.sin(a) * d;
-        const z = o.hz + Math.cos(a) * d;
-        if (this.w.height(x, z) < 0.3 || this.w.near(x, z).some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.3)) continue;
-        o.fly = { x0: p.x, y0: p.y, z0: p.z, x, y: this.w.height(x, z), z, t: 0, T: 0.5 + Math.hypot(x - p.x, z - p.z) / 5 };
-        o.root.rotation.y = Math.atan2(x - p.x, z - p.z);
-        break;
-      }
-      o.wait = 2.5 + this.r() * 6;
+    o.wait = (o.wait ?? 2 + this.r() * 5) - dt;
+    o.retry = (o.retry ?? 0) - dt;
+    const scared = Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < 2.4;
+    if (!o.fly && o.retry < 0 && (o.wait < 0 || scared)) {
+      o.fly = this.#route(o, p, player, scared);
+      o.retry = 0.4;
+      o.sp = 1.6;
+      o.cyc = 0;
     }
+    let pitch = 0;
+    let bank = 0;
+    let flap = 1;
     if (o.fly) {
       const f = o.fly;
-      f.t += dt / f.T;
-      const k = clamp(f.t);
-      p.set(f.x0 + (f.x - f.x0) * k, f.y0 + (f.y - f.y0) * k + Math.sin(k * Math.PI) * 1.3, f.z0 + (f.z - f.z0) * k);
-      if (k >= 1) o.fly = null;
+      // rozpęd po starcie, hamowanie przed lądowaniem
+      o.sp = Math.min(f.u > 0 ? damp(o.sp, 6.2, 2.5, dt) : o.sp, Math.sqrt(0.8 + 9 * (1 - f.u) * f.L));
+      const at = this.#onRoute(f, f.u);
+      const turn = angleDelta(o.a, Math.atan2(at.dx, at.dz));
+      // najpierw obraca się na ziemi w stronę lotu, potem się odbija
+      if (f.u > 0 || Math.abs(turn) < 0.5) f.u = Math.min(1, f.u + (o.sp * dt) / Math.max(0.3 * f.L, Math.hypot(at.dx, at.dz)));
+      const q = this.#onRoute(f, f.u);
+      // lot falisty: seria uderzeń skrzydeł, potem krótki ślizg ze złożonymi
+      o.cyc = (o.cyc + dt / 0.8) % 1;
+      if (q.env > 0.8 && o.cyc > 0.62) flap = 0;
+      const y = q.y - Math.cos((o.cyc - 0.06) * 6.283) * 0.12 * q.env * q.env;
+      const vy = dt > 0 ? (y - p.y) / dt : 0;
+      p.set(q.x, y, q.z);
+      const da = clamp(turn * (1 - Math.exp(-9 * dt)), -9 * dt, 9 * dt);
+      o.a += da;
+      bank = dt > 0 && f.u > 0 ? -clamp((da / dt) * 0.3, -0.7, 0.7) : 0;
+      // tuż przed ziemią unosi pierś i hamuje skrzydłami
+      const flare = smooth(0.86, 0.97, f.u);
+      pitch = clamp(Math.atan2(vy, o.sp) * 0.8, -0.45, 0.75) * (1 - flare) + 0.6 * flare;
+      if (f.u >= 1) {
+        o.fly = null;
+        o.wait = 4 + this.r() * 8;
+      }
     } else p.y = this.w.height(p.x, p.z);
-    if (!this.#far(o, 45)) o.model.update(o.t, !!o.fly);
+    o.pitch = damp(o.pitch ?? 0, pitch, 9, dt);
+    o.bank = damp(o.bank ?? 0, bank, 6, dt);
+    o.root.rotation.set(-o.pitch, o.a, o.bank, 'YXZ');
+    if (!this.#far(o, 45)) o.model.update(o.t, !!o.fly, dt, flap);
   }
 
   _plywa(o, dt, player) {
